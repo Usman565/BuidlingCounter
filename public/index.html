@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#0a0b0d" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Council" />
   <link rel="manifest" href="/manifest.webmanifest" />
@@ -14,31 +15,40 @@
   <title>Council Terminal</title>
 </head>
 <body>
-  <header id="top">
-    <div class="brand"><span class="logo">◆</span> COUNCIL<span class="dim">TERMINAL</span></div>
-    <div class="top-right">
-      <span id="mkt" class="pill">—</span>
-      <span id="live" class="dot" title="live link"></span>
-    </div>
-  </header>
-  <div id="strip" class="strip"></div>
+  <div id="app">
+    <header class="appbar" id="appbar">
+      <div class="appbar-row">
+        <div class="brandmark" aria-hidden="true"></div>
+        <div class="appbar-title" id="appbar-title">Portfolio</div>
+        <div class="appbar-right">
+          <span class="status-chip" id="mkt"><span class="status-dot"></span><span class="status-text">—</span></span>
+        </div>
+      </div>
+    </header>
 
-  <main id="view"></main>
+    <main id="view" class="view" aria-live="polite"></main>
 
-  <nav id="tabs">
-    <button data-tab="desk" class="on"><b>F1</b>DESK</button>
-    <button data-tab="council"><b>F2</b>COUNCIL</button>
-    <button data-tab="scan"><b>F3</b>SCAN</button>
-    <button data-tab="news"><b>F4</b>NEWS</button>
-    <button data-tab="log"><b>F5</b>LOG</button>
-    <button data-tab="agents"><b>F6</b>AGENTS</button>
-  </nav>
-
-  <div id="sheet" class="sheet hidden">
-    <div class="sheet-bar"><button id="sheet-close">✕ CLOSE</button><span id="sheet-title"></span></div>
-    <div id="sheet-body"></div>
+    <nav class="tabbar" id="tabs" aria-label="Primary">
+      <button data-tab="portfolio" class="on"><i data-icon="briefcase"></i><span>Portfolio</span></button>
+      <button data-tab="council"><i data-icon="council"></i><span>Council</span><b class="tab-badge" id="council-badge" hidden></b></button>
+      <button data-tab="markets"><i data-icon="trend"></i><span>Markets</span></button>
+      <button data-tab="news"><i data-icon="news"></i><span>News</span></button>
+      <button data-tab="team"><i data-icon="team"></i><span>Team</span></button>
+    </nav>
   </div>
-  <div id="toast" class="toast hidden"></div>
+
+  <div class="sheet-backdrop" id="backdrop" hidden></div>
+  <section class="sheet" id="sheet" aria-modal="true" role="dialog" hidden>
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <div class="sheet-title" id="sheet-title"></div>
+      <button class="icon-btn" data-action="close-sheet" aria-label="Close"><i data-icon="x"></i></button>
+    </header>
+    <div class="sheet-body" id="sheet-body"></div>
+    <footer class="sheet-foot" id="sheet-foot" hidden></footer>
+  </section>
+
+  <div class="toast" id="toast" role="status" hidden></div>
 
   <script type="module" src="/app.js"></script>
 </body>

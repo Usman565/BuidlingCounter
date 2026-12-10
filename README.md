@@ -27,15 +27,19 @@ Every decision is saved with its full transcript, and that includes passes. Afte
 - Without a key, every agent falls back to a built-in rule-based version, so the desk still runs end to end. If an AI call fails,
   that agent quietly falls back to its rules for that step.
 
-## Screens (bottom bar)
-- **F1 DESK**: equity, day/total P&L, open positions with stop/target bars, orders queued for the open, watchlist with sparklines, activity feed
-- **F2 COUNCIL**: watch the debate live, message by message; ask the council about any ticker
-- **F3 SCAN**: everything the Scout flagged and why
-- **F4 NEWS**: scored headline feed (all / impact 3+ / my positions)
-- **F5 LOG**: every decision, trade and pass, with hindsight grades; closed trades
-- **F6 AGENTS**: pause/resume, agent hit rates, scorecard, risk limits, account reset
+## The app
+A dark, data-dense design system: an 8-pt grid, tabular figures, one amber accent, and green/red used only for money and direction.
 
-Tap any ticker for a chart, key stats, news, past decisions and **DEBATE LONG / DEBATE SHORT** buttons.
+| Tab | What's on it |
+|---|---|
+| **Portfolio** | Account value with equity curve (1D/1W/1M/All), return/cash/exposure/win-rate cards, live council status, positions with stop→target tracks, orders queued for the open, recent trades |
+| **Council** | "Ask the council" on any ticker; the live debate as a timeline (one avatar per agent, its model, conviction meters, Bull-vs-Bear bar, the Chair's verdict with a confidence ring); every decision, filterable by trades/passes |
+| **Markets** | S&P 500 / Nasdaq cards; Watchlist · Scanner · Movers |
+| **News** | Scored headlines with bullish/bearish tags and impact bars; filters for high impact, my positions, bullish, bearish |
+| **Team** | Auto-trading switch, AI status, performance, each agent's hit rate, risk limits (steppers, saved instantly), account reset |
+
+Tap any stock to open a sheet with the chart (VWAP, entry, stop and target lines), key stats, your position, council history, news, and **Debate long / Debate short** buttons.
+Tap any decision to see its trade plan (stop / entry / target with reward:risk), the result, and the full debate.
 
 ## Run it
 Requires Node 22.13+ (no npm dependencies).

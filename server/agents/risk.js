@@ -47,6 +47,8 @@ export function hardRisk(symbol, plan) {
   const capped = qty > Math.min(capByPosition, capByBP);
   qty = Math.max(0, Math.min(qty, capByPosition, capByBP));
   if (!vetoes.length && qty < 1) vetoes.push('Not enough buying power for even 1 share');
+  else if (!vetoes.length && qty * plan.entry < acct.equity * 0.02)
+    vetoes.push(`Position would be too small to matter ($${Math.round(qty * plan.entry)}) — not enough buying power left`);
 
   return {
     approved: vetoes.length === 0,

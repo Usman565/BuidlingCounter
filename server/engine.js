@@ -20,6 +20,7 @@ export const engineState = () => ({
   lastCouncil: state.lastCouncil,
   councilBusy: councilBusy(),
   market: marketStatus(),
+  councilEvery: config.every.council,
 });
 
 export const isPaused = () => getSetting('paused', false);
