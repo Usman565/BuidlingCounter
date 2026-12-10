@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Council" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/app.css" />
+  <title>Council Terminal</title>
+</head>
+<body>
+  <header id="top">
+    <div class="brand"><span class="logo">◆</span> COUNCIL<span class="dim">TERMINAL</span></div>
+    <div class="top-right">
+      <span id="mkt" class="pill">—</span>
+      <span id="live" class="dot" title="live link"></span>
+    </div>
+  </header>
+  <div id="strip" class="strip"></div>
+
+  <main id="view"></main>
+
+  <nav id="tabs">
+    <button data-tab="desk" class="on"><b>F1</b>DESK</button>
+    <button data-tab="council"><b>F2</b>COUNCIL</button>
+    <button data-tab="scan"><b>F3</b>SCAN</button>
+    <button data-tab="news"><b>F4</b>NEWS</button>
+    <button data-tab="log"><b>F5</b>LOG</button>
+    <button data-tab="agents"><b>F6</b>AGENTS</button>
+  </nav>
+
+  <div id="sheet" class="sheet hidden">
+    <div class="sheet-bar"><button id="sheet-close">✕ CLOSE</button><span id="sheet-title"></span></div>
+    <div id="sheet-body"></div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
