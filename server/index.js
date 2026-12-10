@@ -115,6 +115,9 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
 
+  // Health check for the hosting platform (no data, no passcode needed)
+  if (p === '/health') return json(res, 200, { ok: true });
+
   if (p.startsWith('/api/')) {
     if (config.appToken) {
       const tok = req.headers['x-token'] || url.searchParams.get('token');

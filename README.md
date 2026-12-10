@@ -52,6 +52,13 @@ Or with Docker:
 docker build -t council . && docker run -d -p 8080:8080 -v council-data:/data --env-file .env council
 ```
 
+### Deploy on Railway (recommended)
+`railway.json` is included, so Railway builds and runs it with no extra configuration.
+1. railway.app → **New Project → Deploy from GitHub repo** → pick this repo.
+2. Service → **Variables**: add `APP_TOKEN` (your passcode). Optional: `OPENROUTER_API_KEY`.
+3. Service → right-click/⋯ → **Attach volume**, mount path `/data` (keeps your account and history across redeploys).
+4. Service → **Settings → Networking → Generate Domain**. That's your app's address.
+
 ### Put it on your phone
 The agents need to run 24/7, so host the server somewhere always-on: a $5 VPS, Fly.io, Railway or Render (with a persistent disk for `/data`).
 1. Deploy, and **set `APP_TOKEN`**. The app will ask for that passcode once.
