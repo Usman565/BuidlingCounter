@@ -66,7 +66,11 @@ The agents need to run 24/7, so host the server somewhere always-on: a $5 VPS, F
 It opens full-screen like a native app.
 
 ## How trading works
-- Market data and news come from Yahoo Finance (free, no key). Prices are near real-time during the regular session.
+- Market data and news come from Yahoo Finance (free, no key).
+- Official company filings come from the SEC (free), checked about every 4 minutes. They are scored from the filing's item codes, not its
+  text: clear negatives (bankruptcy, delisting, unreliable financials) are bearish; earnings, deals and executive changes are
+  neutral, so the council only acts if price moves. Set `SEC_CONTACT` (an email) to also cover movers and custom tickers.
+- Prices are near real-time during the regular session.
 - The council meets every 5 min during pre-market and regular hours, plus immediately on breaking high-impact news.
 - Orders fill at the live price during the regular session (9:30–16:00 ET). Decisions made pre-market or after hours are
   **queued for the open**. A queued order is cancelled if the stock opens beyond the stop or gaps far from the plan.

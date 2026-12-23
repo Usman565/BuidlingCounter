@@ -222,7 +222,7 @@ function newsItem(n) {
     <div class="news-meta"><span>${esc(n.publisher)}</span><span>·</span><span>${ago(n.published_at)}</span></div>
     <div class="news-title">${esc(n.title)}</div>
     ${n.summary ? `<div class="news-sum">${esc(n.summary)}</div>` : ''}
-    <div class="news-foot">${n.tickers.slice(0, 4).map((t) => `<span class="tchip" data-action="quote" data-sym="${esc(t)}">${esc(t)}</span>`).join('')}${label}${n.analyzed ? impactBars(n.impact) : ''}</div>
+    <div class="news-foot">${n.tickers.slice(0, 4).map((t) => `<span class="tchip" data-action="quote" data-sym="${esc(t)}">${esc(t)}</span>`).join('')}${n.id.startsWith('sec-') ? '<span class="pill info">Filing</span>' : ''}${label}${n.analyzed ? impactBars(n.impact) : ''}</div>
   </a>`;
 }
 
@@ -434,6 +434,10 @@ const VIEWS = {
         <div class="setting">
           <div><div class="setting-label">AI models</div><div class="setting-help">${st.llm.enabled ? `${st.llm.calls} calls · ${st.llm.failures} fell back to rules` : 'Add OPENROUTER_API_KEY on the server to give each agent its own model'}</div></div>
           <span class="pill ${st.llm.enabled ? 'up' : 'accent'}">${st.llm.enabled ? 'Connected' : 'Rules mode'}</span>
+        </div>
+        <div class="setting">
+          <div><div class="setting-label">SEC filings</div><div class="setting-help">${st.sec?.lastOk ? `${st.sec.covered} companies · checked ${ago(st.sec.lastOk)}` : st.sec?.lastError ? esc(st.sec.lastError) : 'Waiting for the first check'}</div></div>
+          <span class="pill ${st.sec?.lastOk && !st.sec.failed ? 'up' : 'accent'}">${st.sec?.lastOk ? (st.sec.failed ? 'Partial' : 'Connected') : 'Not connected'}</span>
         </div>
       </div>
 

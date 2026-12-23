@@ -101,8 +101,11 @@ export const newsTick = guard('news', async () => {
       continue;
     }
     state.lastScan = runScans();
-    const cand = state.lastScan.find((c) => c.symbol === sym) || {
-      symbol: sym, score: n.impact, bias: n.sentiment >= 0 ? 'long' : 'short',
+    const flagged = state.lastScan.find((c) => c.symbol === sym && c.bias !== 'neutral');
+    // Neutral news (e.g. "earnings filed") has no direction: only act if price has picked one.
+    if (!flagged && !Math.sign(n.sentiment)) continue;
+    const cand = flagged || {
+      symbol: sym, score: n.impact, bias: n.sentiment > 0 ? 'long' : 'short',
       hits: [{ id: 'news', label: 'Breaking news', bias: Math.sign(n.sentiment), why: n.title }],
     };
     await convene(cand, `breaking news: ${n.title.slice(0, 80)}`);

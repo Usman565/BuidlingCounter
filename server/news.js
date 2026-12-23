@@ -3,6 +3,7 @@ import { db } from './db.js';
 import { config } from './config.js';
 import { provider, universe } from './market/index.js';
 import { analyzeHeadlines } from './agents/newsAnalyst.js';
+import { fetchFilings } from './market/sec.js';
 import { emit, logEvent } from './bus.js';
 
 const MAX_AGE = 48 * 3600e3;
@@ -21,6 +22,23 @@ export function recentNewsFor(symbol, windowMs = 24 * 3600e3) {
 export function latestNews(limit = 60, symbol = null) {
   if (symbol) return recentNewsFor(symbol, MAX_AGE).slice(0, limit);
   return db.prepare('SELECT * FROM news ORDER BY published_at DESC LIMIT ?').all(limit).map(rowToNews);
+}
+
+let lastFilings = 0;
+/** Store new SEC filings. They arrive pre-scored from their item codes. */
+async function pollFilings(symbols) {
+  if (config.marketData === 'sim' || Date.now() - lastFilings < 170e3) return [];
+  lastFilings = Date.now();
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO news (id, title, publisher, link, published_at, tickers_json, sentiment, impact, analyzed, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+  );
+  const added = [];
+  for (const f of await fetchFilings(symbols, Date.now() - MAX_AGE)) {
+    const r = insert.run(f.id, f.title, f.publisher, f.link, f.publishedAt, JSON.stringify(f.tickers), f.sentiment, f.impact, Date.now());
+    if (r.changes) added.push({ ...f, published_at: f.publishedAt, analyzed: 1 });
+  }
+  return added;
 }
 
 /**
@@ -51,9 +69,11 @@ export async function pollNews(heldSymbols = []) {
     });
   }
 
+  const filings = await pollFilings([...new Set([...heldSymbols, ...universe()])]);
+
   // Analyze anything not yet scored (batched)
   const pending = db.prepare('SELECT * FROM news WHERE analyzed = 0 ORDER BY published_at DESC LIMIT 40').all().map(rowToNews);
-  const analyzed = [];
+  const analyzed = [...filings];
   for (let i = 0; i < pending.length; i += 10) {
     const batch = pending.slice(i, i + 10);
     const scores = await analyzeHeadlines(batch);

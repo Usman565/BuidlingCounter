@@ -30,7 +30,7 @@ function addMessage(decisionId, agent, { text, model = 'rules', stance = 0, conv
 
 function newsView(symbol, dir) {
   const news = recentNewsFor(symbol, 24 * 3600e3).filter((n) => n.analyzed);
-  const weighted = news.filter((n) => n.impact >= 2);
+  const weighted = news.filter((n) => n.impact >= 2 && !(n.id.startsWith('sec-') && !n.sentiment)); // neutral filings carry no tone
   const tone = weighted.length
     ? weighted.reduce((s, n) => s + n.sentiment * n.impact, 0) / weighted.reduce((s, n) => s + n.impact, 0)
     : 0;

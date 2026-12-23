@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { rsi, sma, atr, vwap } from '../server/indicators.js';
 import { marketStatus } from '../server/market/clock.js';
 import { ruleScore } from '../server/agents/newsAnalyst.js';
+import { scoreFiling, parseFilings } from '../server/market/sec.js';
 import { sanitizePlan } from '../server/agents/technical.js';
 
 test('indicators', () => {
@@ -35,4 +36,19 @@ test('technician plan repair', () => {
   const ok = sanitizePlan({ bias: 'short', stop: 103, target: 94 }, snap, 'short');
   assert.equal(ok.stop, 103);
   assert.equal(ok.target, 94);
+});
+
+test('SEC filings', () => {
+  assert.deepEqual(scoreFiling('8-K', '2.02,9.01'), { label: 'earnings results', sentiment: 0, impact: 4 });
+  assert.equal(scoreFiling('8-K', '5.02,4.02').sentiment, -0.9);
+  assert.equal(scoreFiling('8-K', '9.01'), null);
+  assert.equal(scoreFiling('4', ''), null);
+  const sub = { filings: { recent: {
+    form: ['8-K', '4', '8-K'], items: ['1.05', '', '2.02'], accessionNumber: ['1-26-3', '1-26-2', '1-26-1'],
+    acceptanceDateTime: ['2026-12-09T21:00:00.000Z', '2026-12-09T20:00:00.000Z', '2026-01-01T00:00:00.000Z'], primaryDocument: ['a.htm', 'b', 'c'],
+  } } };
+  const f = parseFilings('XYZ', 7, sub, Date.UTC(2026, 11, 8));
+  assert.equal(f.length, 1);
+  assert.equal(f[0].id, 'sec-1-26-3');
+  assert.ok(f[0].link.endsWith('/7/1263/a.htm'));
 });
