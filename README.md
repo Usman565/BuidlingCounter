@@ -129,6 +129,8 @@ about 26% allowing for the 9 finalists, and it makes only about 70-75 trades a y
 `backtest/ml-check.py` asks whether machine learning picks big up days better than the volume rule, retraining each January on past
 trades only. It doesn't, reliably: 2008-15 worse or level, 2016-26 a little better within the noise, 2024-26 level or worse. The model's stated
 win chances did not match what happened. A 2x ATR stop and a 3x ATR trailing stop both lowered the average result.
+As whole accounts from 2016 to September 2026: simple rule 20.0% a year (worst drop -35%), with a 2x ATR stop 17.5% (-36%), LightGBM 17.5% (-37%),
+SPY 15.1% (-34%). LightGBM minus the rule: -2.1 points a year, 95% range -7.1 to +3.0. The stock list has hindsight in it before 2024.
 
 Not covered by `run.mjs`: headlines, AI agents, market movers outside the list, the earnings rule, dividends and short-borrow fees.
 

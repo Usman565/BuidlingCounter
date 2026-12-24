@@ -78,3 +78,61 @@ bull = F[:, 13] > 0
 print('\nMarket filter on the simple rule, 2008 on'); r = (year >= 2008) & (F[:, 1] > 2.5); line('SPY above its 200-day average', I[r & bull], Y[r & bull]); line('SPY below its 200-day average', I[r & ~bull], Y[r & ~bull])
 print('\nExits on the simple rule, 2008 on')
 for k, v in EX.items(): v = np.array([z for z in v if days[int(z[0])] >= '2008']); line(k, v[:, 0].astype(int), v[:, 1])
+
+# ---- Whole accounts: 10 slots of 10%, the rest in SPY, kept at those weights daily. ----
+print('\nWhole accounts. LightGBM here uses the cut-off from the year before, so nothing is known early.')
+PX = {}
+for s in names:
+    if os.path.exists(f'{DIR}/{s}-full.json'): PX[s] = table(load(s))
+# rebuild which stock each jump belongs to, in the same order as above
+who = []
+for s in names:
+    if s not in PX: continue
+    O, H, L, C, V = PX[s]; r = back(C, 1); pv = np.concatenate([[np.nan], roll(V, 20, np.mean)[:-1]])
+    who.append((s, r, pv))
+key = {(int(i), round(float(y), 12)) for i, y in zip(I, Y)}
+sym = []; ptr = 0
+for s, r, pv in who:
+    x = PX[s][:4]; n = 0
+    while ptr < len(I) and (n == 0 or I[ptr] > I[ptr - 1]) and abs(r[I[ptr]] - sr[I[ptr]] - F[ptr][0]) < 1e-12: sym.append(s); ptr += 1; n += 1
+assert ptr == len(I), (ptr, len(I))
+sym = np.array(sym); score = P['LightGBM: expected return']; rule = F[:, 1] > 2.5; pick = np.zeros(len(Y), bool)
+for yr in range(2009, 2027):
+    q = year == yr - 1; pick |= (year == yr) & (score > np.quantile(score[q], 1 - rule[q].mean()))
+def account(sel, a, b, stop=0):
+    until, st, trades = {}, {}, []; ev = {}
+    for j in np.where(sel)[0]: ev.setdefault(I[j], []).append(j)
+    out = np.zeros(b - a); held = {}
+    for i in range(a, b): # positions decided at the close of i-1, traded at the open of i
+        for j in ev.get(i - 1, []): until[sym[j]] = i - 1 + 20
+        want = sorted([s for s in until if until[s] > i - 1], key=lambda s: -until[s])[:10]; day = SC[i] / SC[i - 1] - 1
+        for s in list(held):
+            if s not in want: # sold at this open
+                O, H, L, C, _ = PX[s]; day += 0.1 * ((O[i] / C[i - 1] - 1) - (SO[i] / SC[i - 1] - 1)) - 0.0001; trades.append(O[i] / held.pop(s) - 1)
+        for s in want:
+            O, H, L, C, _ = PX[s]
+            if np.isnan(O[i]) or np.isnan(C[i - 1]): continue
+            new = s not in held
+            if new: held[s] = O[i]; pr = C[i - 15:i - 1]; st[s] = O[i] - stop * np.mean(np.maximum(H[i - 14:i], pr) - np.minimum(L[i - 14:i], pr)) if stop else 0
+            p0, m0 = (O[i], SO[i]) if new else (C[i - 1], SC[i - 1])
+            if L[i] <= st[s]:
+                x = min(O[i], st[s]) if not new else st[s]; m = SO[i] if x == O[i] else SC[i]
+                day += 0.1 * ((x / p0 - 1) - (m / m0 - 1)) - 0.0002; trades.append(x / held.pop(s) - 1); until.pop(s)
+            else: day += 0.1 * ((C[i] / p0 - 1) - (SC[i] / m0 - 1)) - (0.0001 if new else 0)
+        out[i - a] = day
+    return out, np.array(trades)
+def show(name, r, t, a):
+    e = np.cumprod(1 + r); m = e / np.maximum.accumulate(np.concatenate([[1], e]))[1:] - 1; ym = np.array([int(days[a + k][:4]) * 12 + int(days[a + k][5:7]) for k in range(len(r))])
+    mo = np.array([np.prod(1 + r[ym == q]) - 1 for q in np.unique(ym)])
+    extra = '' if t is None else f' | {len(t)} trades, average loss {100*t[t<0].mean():.1f}%, worst {100*t.min():.0f}%, profit factor {t[t>0].sum()/-t[t<0].sum():.2f}'
+    print(f'  {name:30s} {100*(e[-1]**(252/len(r))-1):5.1f}%/yr  worst drop {100*m.min():.0f}%  worst month {100*mo.min():.0f}%  Sharpe {r.mean()/r.std()*252**.5:.2f}{extra}'); return mo
+end = N - 62
+for y0 in (2009, 2016, 2024):
+    a = next(i for i, d in enumerate(days) if d >= f'{y0}-01-01'); print(f'\n{y0} to {days[end-1]}')
+    runs = {'Simple rule': account(rule, a, end), 'Simple rule with 2x ATR stop': account(rule, a, end, 2), 'LightGBM expected return': account(pick, a, end)}
+    M = {k: show(k, *v, a) for k, v in runs.items()}; M['SPY'] = show('SPY', SC[a:end] / SC[a - 1:end - 1] - 1, None, a)
+    def diff(x, y):
+        d = np.log1p(M[x]) - np.log1p(M[y]); n = len(d); L_ = 3; bs = []
+        for _ in range(4000): s0 = rng.integers(0, n, n // L_ + 1); bs.append(np.concatenate([np.take(d, range(q, q + L_), mode='wrap') for q in s0])[:n].mean() * 12)
+        print(f'  {x} minus {y}: {100*d.mean()*12:+.1f} points a year, 95% range [{100*np.percentile(bs,2.5):+.1f}, {100*np.percentile(bs,97.5):+.1f}]')
+    diff('LightGBM expected return', 'Simple rule'); diff('Simple rule with 2x ATR stop', 'Simple rule'); diff('Simple rule', 'SPY'); diff('LightGBM expected return', 'SPY')
