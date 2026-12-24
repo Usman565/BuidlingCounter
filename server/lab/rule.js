@@ -17,7 +17,7 @@ export const RULE = Object.freeze({
   slots: 10, // 10% each; empty slots sit in SPY
   costPerSide: 0.0005,
   startingCash: 15000,
-  currency: 'CAD', // shown at the exchange rate of the start day, so currency swings don't blur the result
+  currency: 'USD',
   randomPickers: 200,
   // Written before the first trade. All of them must hold, and even then it is a good sign rather than proof.
   verdict: Object.freeze({ sessions: 252, trades: 70, beatRandomPct: 90 }),

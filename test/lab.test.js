@@ -59,7 +59,7 @@ test('full slots, random pickers and the rule lock', () => {
   assert.deepEqual(x.random, y.random);
   assert.notEqual(ruleHash({ ...RULE, slots: 9 }), ruleHash());
   // If this fails, the locked rule was changed: the live test will restart as a new attempt.
-  assert.equal(ruleHash(), '9683836d139e');
+  assert.equal(ruleHash(), '77f34edcb676');
 });
 
 test('session calendar', () => {

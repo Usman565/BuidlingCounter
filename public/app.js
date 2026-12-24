@@ -356,7 +356,6 @@ function ruleCard(L) {
   return `${sectionHead('The locked rule', `<span class="section-meta">Attempt ${L.attempt}</span>`)}<div class="card card-pad rule">
     <p>After each close, find large stocks that beat SPY by more than ${R.upOverSpy * 100}% that day on over ${R.volumeTimes} times their normal volume.</p>
     <p>Buy at the next open with ${100 / R.slots}% of the account and sell after ${R.holdSessions} trading days. Up to ${R.slots} stocks at once. Spare money sits in SPY.</p>
-    <p>Account values and profits are in ${R.currency}. Share prices are in US dollars. Exchange rate moves and conversion fees are left out.</p>
     <p class="faint">${R.stocks} stocks, ${R.costPerSide * 100}% cost per trade. Lock code ${esc(L.hash)}: any change to the rule starts a new attempt from zero.${L.missing.length ? ` No prices found for ${esc(L.missing.join(', '))}.` : ''}</p></div>`;
 }
 
