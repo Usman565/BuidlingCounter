@@ -1,10 +1,25 @@
 # ◆ Council Terminal
 
-A Bloomberg-style trading terminal for your phone. A **council of AI agents** paper-trades US stocks for you, fully automatically.
-They scan the market, read the news, argue every trade out, then execute. You watch the debate live, read every decision and
-step in whenever you want.
+A Bloomberg-style trading terminal for your phone. It runs a **locked paper test** of one trading rule against SPY, QQQ and
+200 random stock pickers, fully automatically. It also has live markets, scored news, and a council of agents you can ask for an opinion.
 
 > Paper trading only. No real money and no broker connection.
+
+## The locked paper test
+`server/lab/rule.js` holds the rule, "ride big up days", and the marks it has to hit. Both were fixed before the first trade.
+- After each close, find stocks (about 100 large ones) that beat SPY by over 4% on more than 2.5x normal volume.
+- Buy at the next open with 10% of the account, sell after 20 sessions, up to 10 at once, spare money in SPY. 0.05% cost a trade.
+- Judged after at least 252 sessions and 70 finished trades. It must beat SPY, QQQ and 90% of the random pickers.
+
+How it stays honest:
+- **Prices are recorded once a day and never rewritten.** Accounts are replayed from them, so a server that was asleep catches up
+  on the trades it missed, at the official opening prices. Keep `/data` on a volume or the test starts over.
+- **Changing the rule starts a new numbered attempt** (the rule is hashed, and a test checks the hash).
+- **Skipped jumps are followed too**, so you can see whether the filter helps.
+- `node backtest/lab-check.mjs` replays past prices through the same code (run `hunt.mjs` first). It matches the published backtest:
+  24.5% a year since February 2024.
+
+The council below failed its backtests, so it **no longer trades**. `COUNCIL_TRADES=true` turns its old account back on.
 
 ## The council
 
@@ -32,11 +47,11 @@ A dark, data-dense design system: an 8-pt grid, tabular figures, one amber accen
 
 | Tab | What's on it |
 |---|---|
-| **Portfolio** | Account value with equity curve (1D/1W/1M/All), return/cash/exposure/win-rate cards, live council status, positions with stop→target tracks, orders queued for the open, recent trades |
+| **Portfolio** | The paper test: value and chart against SPY, QQQ and random pickers, scoreboard, progress to a verdict, planned trades, holdings, jumps taken and skipped, finished trades, the rule |
 | **Council** | "Ask the council" on any ticker; the live debate as a timeline (one avatar per agent, its model, conviction meters, Bull-vs-Bear bar, the Chair's verdict with a confidence ring); every decision, filterable by trades/passes |
 | **Markets** | S&P 500 / Nasdaq cards; Watchlist · Scanner · Movers |
 | **News** | Scored headlines with bullish/bearish tags and impact bars; filters for high impact, my positions, bullish, bearish |
-| **Team** | Auto-trading switch, AI status, performance, each agent's hit rate, risk limits (steppers, saved instantly), account reset |
+| **Team** | Paper test and data status, each agent's hit rate. With `COUNCIL_TRADES=true`: auto-trading switch, risk limits, account reset |
 
 Tap any stock to open a sheet with the chart (VWAP, entry, stop and target lines), key stats, your position, council history, news, and **Debate long / Debate short** buttons.
 Tap any decision to see its trade plan (stop / entry / target with reward:risk), the result, and the full debate.
@@ -65,7 +80,7 @@ The agents need to run 24/7, so host the server somewhere always-on: a $5 VPS, F
 2. Open the URL on your phone → **Share → Add to Home Screen** (iPhone) or **⋮ → Install app** (Android).
 It opens full-screen like a native app.
 
-## How trading works
+## How the council trades (only with `COUNCIL_TRADES=true`)
 - Market data and news come from Yahoo Finance (free, no key).
 - With a free Finnhub key (`FINNHUB_API_KEY`): no new trades the session before an earnings report, half size if one is due within
   10 days (or if the calendar can't be loaded), backup prices if Yahoo fails, and extra headlines (Benzinga, CNBC, Seeking Alpha).
@@ -122,6 +137,7 @@ MARKET_DATA=sim FORCE_MARKET_OPEN=true COUNCIL_EVERY=5 QUOTES_EVERY=3 npm start 
 ```
 server/
   index.js            HTTP API + live stream (SSE) + static app
+  lab/                the locked paper test: rule.js (rule and replay), index.js (price recorder, scoreboard)
   engine.js           background loops: quotes, news, council rounds, position monitor
   scanner.js          the Scout's scans
   news.js             headline ingestion + scoring

@@ -1,6 +1,8 @@
 // Free market data + news from Yahoo Finance's public JSON endpoints (no key needed).
 // Prices for US equities are near real-time during the regular session.
 
+import { nyParts } from './clock.js';
+
 const BASE = 'https://query1.finance.yahoo.com';
 const HEADERS = { 'user-agent': 'Mozilla/5.0 (compatible; council-terminal/0.1)', accept: 'application/json' };
 
@@ -24,6 +26,28 @@ export async function fetchChart(symbol, range, interval) {
     bars.push({ t: ts[i] * 1000, o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i], v: q.volume?.[i] || 0 });
   }
   return { meta: r.meta || {}, bars };
+}
+
+/** Daily bars with dividends and splits, dated by New York day. The newest close can lag, so it is filled from the quote. */
+export async function fetchDaily(symbol, range) {
+  const j = await getJSON(`${BASE}/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=1d&includePrePost=false&events=div%2Csplits`);
+  const r = j?.chart?.result?.[0];
+  if (!r?.timestamp) throw new Error(`No data for ${symbol}`);
+  const day = (sec) => nyParts(sec * 1000).date;
+  const q = r.indicators.quote[0];
+  const m = r.meta || {};
+  const divs = {};
+  for (const d of Object.values(r.events?.dividends || {})) divs[day(d.date)] = (divs[day(d.date)] || 0) + d.amount;
+  const splits = Object.values(r.events?.splits || {}).map((s) => ({ date: day(s.date), ratio: s.numerator / s.denominator }));
+  const bars = [];
+  r.timestamp.forEach((t, i) => {
+    const date = day(t);
+    const live = m.regularMarketTime && day(m.regularMarketTime) === date;
+    const c = q.close[i] ?? (live ? m.regularMarketPrice : null);
+    if (c == null || q.open[i] == null || bars.at(-1)?.date === date) return;
+    bars.push({ date, o: q.open[i], c, v: q.volume[i] || (live && m.regularMarketVolume) || 0, div: divs[date] || 0 });
+  });
+  return { bars, splits };
 }
 
 /** Predefined screeners: most_actives, day_gainers, day_losers, small_cap_gainers ... */

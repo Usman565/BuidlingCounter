@@ -105,6 +105,7 @@ export async function refreshSymbol(symbol) {
     }),
     spark: ib.slice(-60).map((b) => round(b.c)),
     dailySpark: dbars.slice(-60).map((b) => round(b.c)),
+    asOf: meta.regularMarketTime ? meta.regularMarketTime * 1000 : ib.at(-1)?.t,
     updatedAt: Date.now(),
   };
   snapshots.set(symbol, snap);
@@ -149,7 +150,7 @@ async function backupPrice(symbol) {
   const prevClose = q.prevClose || old.prevClose;
   const snap = {
     ...old, price: round(q.price), prevClose: round(prevClose), change: round(q.price - prevClose),
-    changePct: round(((q.price - prevClose) / prevClose) * 100), priceOnly: true, updatedAt: Date.now(),
+    changePct: round(((q.price - prevClose) / prevClose) * 100), priceOnly: true, asOf: q.at, updatedAt: Date.now(),
   };
   snapshots.set(symbol, snap);
   return snap;

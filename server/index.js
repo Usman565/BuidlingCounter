@@ -17,6 +17,7 @@ import { llmStats } from './llm.js';
 import { finnhubStatus } from './market/finnhub.js';
 import { secStatus } from './market/sec.js';
 import { agentScoreboard, tradeStats } from './monitor.js';
+import { labView } from './lab/index.js';
 import { startEngine, engineState, setPaused, councilTick, lastScan } from './engine.js';
 
 const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
@@ -63,6 +64,7 @@ const routes = {
     stats: tradeStats(),
     watchlist: config.watchlist,
   }),
+  'GET /api/lab': () => labView(),
   'GET /api/quotes': () => ({ quotes: allSnapshots().map(({ dailySpark, ...s }) => s), movers: getMovers(), market: marketStatus() }),
   'GET /api/scan': () => ({ candidates: lastScan().length ? lastScan() : runScans(), scans: SCAN_LIST }),
   'GET /api/news': (q) => ({ news: latestNews(Number(q.get('limit')) || 80, q.get('symbol')) }),

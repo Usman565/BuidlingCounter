@@ -100,17 +100,18 @@ async function api(path, body) {
 const S = {
   tab: 'portfolio',
   state: null,
+  lab: null,
   quotes: [],
+  movers: [],
   scan: [],
   news: [],
   decisions: [],
-  equity: [],
   closed: [],
   board: null,
   live: null,
   connected: false,
   lastQuotesAt: 0,
-  ui: { eqRange: '1D', marketSeg: 'watchlist', newsFilter: 'all', decisionFilter: 'all' },
+  ui: { marketSeg: 'watchlist', newsFilter: 'all', decisionFilter: 'all' },
   sheet: null,
 };
 const TITLES = { portfolio: 'Portfolio', council: 'Council', markets: 'Markets', news: 'News', team: 'Team' };
@@ -169,6 +170,24 @@ function ring(pct, color) {
     <circle cx="26" cy="26" r="${r}" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(C * p) / 100} ${C}"/></svg><b>${Math.round(p)}%</b></div>`;
 }
 
+const RACE = { drift: '#f5a524', spy: '#4ea8ff', qqq: '#a78bfa', random: '#7d8693' };
+const RACE_SHORT = { drift: 'Rule', spy: 'SPY', qqq: 'QQQ', random: 'Random' };
+/** All accounts on one scale, labelled at the line ends. */
+function raceChart(accounts, { w = 358, h = 176 } = {}) {
+  const all = accounts.flatMap((a) => a.curve); const start = accounts[0].curve[0];
+  let min = Math.min(...all, start * 0.99); let max = Math.max(...all, start * 1.01);
+  const pad = (max - min) * 0.06; min -= pad; max += pad;
+  const W = w - 58; const Y = (v) => h - ((v - min) / (max - min)) * h;
+  const ends = accounts.map((a) => ({ id: a.id, y: Y(a.curve.at(-1)) })).sort((p, q) => p.y - q.y);
+  ends.forEach((e, i) => { e.t = Math.max(e.y, i ? ends[i - 1].t + 14 : 8); });
+  const over = ends.at(-1).t - (h - 6); if (over > 0) for (let i = ends.length - 1; i >= 0; i--) ends[i].t = Math.min(ends[i].t, i === ends.length - 1 ? h - 6 : ends[i + 1].t - 14);
+  const line = (a) => a.curve.map((v, i) => `${((i / Math.max(1, a.curve.length - 1)) * W).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Value of each account since the start">
+    <line x1="0" x2="${W}" y1="${Y(start).toFixed(1)}" y2="${Y(start).toFixed(1)}" stroke="var(--hairline-2)" stroke-dasharray="3 4"/>
+    ${[...accounts].reverse().map((a) => `<polyline fill="none" stroke="${RACE[a.id]}" stroke-width="${a.id === 'drift' ? 2.4 : 1.5}" stroke-linejoin="round" points="${line(a)}"/>`).join('')}
+    ${ends.map((e) => `<text x="${W + 7}" y="${(e.t + 4).toFixed(1)}" fill="${RACE[e.id]}" font-size="12" font-weight="600">${RACE_SHORT[e.id]}</text>`).join('')}</svg>`;
+}
+
 /* ==========================================================================
    Shared components
    ========================================================================== */
@@ -209,7 +228,7 @@ function decisionItem(d) {
     <div class="row-main">
       <div class="row-title">${esc(d.symbol)} ${v ? verdictPill(v) : '<span class="pill accent">Debating</span>'}${d.executed && d.kind === 'entry' ? '<span class="pill">Traded</span>' : ''}</div>
       <div class="row-sub">${esc(sub)}</div>
-      ${o ? `<div class="row-sub ${o.kind === 'pass' ? (o.sign > 0 ? 'accent' : o.sign < 0 ? 'up' : '') : tone(o.sign)}" style="margin-top:3px">${o.kind === 'pass' ? (o.sign > 0 ? 'Missed winner' : o.sign < 0 ? 'Good pass' : 'Flat since') : o.sign > 0 ? 'Winner' : 'Loser'}${o.r != null ? ` · ${o.r > 0 ? '+' : ''}${num(o.r, 2)}R` : ''}</div>` : ''}
+      ${o ? `<div class="row-sub ${o.kind === 'pass' ? (o.sign > 0 ? 'accent' : o.sign < 0 ? 'up' : '') : tone(o.sign)}" style="margin-top:3px">${o.kind === 'pass' ? (!o.sign ? 'Flat since' : d.decision === 'PASS' ? (o.sign > 0 ? 'Missed winner' : 'Good pass') : o.sign > 0 ? 'Right call' : 'Wrong call') : o.sign > 0 ? 'Winner' : 'Loser'}${o.r != null ? ` · ${o.r > 0 ? '+' : ''}${num(o.r, 2)}R` : ''}</div>` : ''}
     </div>
     <div class="row-end">${d.kind === 'entry' && d.confidence != null && v !== 'ERROR' ? `<div class="v num">${Math.round(d.confidence)}%</div>` : ''}<div class="s faint">${ago(d.created_at)}</div></div>
   </button>`;
@@ -270,7 +289,7 @@ function verdictBlock(msgs, decision) {
   const conf = chair.data?.confidence ?? (decision?.confidence || 0);
   const color = v === 'LONG' || v === 'HOLD' ? 'var(--up)' : v === 'SHORT' || v === 'EXIT' ? 'var(--down)' : 'var(--text-3)';
   const executed = decision?.executed && decision.qty;
-  const sub = v === 'PASS' ? 'No trade — capital preserved' : v === 'EXIT' ? 'Position closed' : v === 'HOLD' ? 'Position kept' : executed ? `${decision.qty} shares · executed` : 'Approved';
+  const sub = v === 'PASS' ? 'No trade — capital preserved' : v === 'EXIT' ? 'Position closed' : v === 'HOLD' ? 'Position kept' : executed ? `${decision.qty} shares · executed` : S.state?.engine?.councilTrades ? 'Approved' : 'Opinion only, no trade placed';
   return `<div class="verdict">${decision?.kind === 'exit-review' ? avatar('chair') : ring(conf, color)}
     <div style="flex:1"><div class="faint" style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em">Chair's verdict</div>
       <div class="verdict-label" style="color:${color}">${esc(v === 'LONG' ? 'Buy' : v === 'SHORT' ? 'Sell short' : v ? v[0] + v.slice(1).toLowerCase() : '')}</div>
@@ -293,55 +312,118 @@ function sessionCard(sess, { compactHead = false } = {}) {
 }
 
 /* ==========================================================================
+   Paper test
+   ========================================================================== */
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const asDay = (d, o) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...o });
+const dayName = (d) => asDay(d, { weekday: 'short', month: 'short', day: 'numeric' });
+const shortDay = (d) => asDay(d, { month: 'short', day: 'numeric' });
+
+const problemCard = (L) => (L.error ? `<div class="card card-pad warn">${icon('alert', 'sm')}<div>Prices could not be recorded: ${esc(L.error)}. The app keeps trying and will catch up.</div></div>` : '');
+
+function verdictCard(L) {
+  const V = L.rule.verdict; const v = L.verdict;
+  const bar = (n, of) => `<div class="meter-bar"><i style="width:${Math.min(100, (n / of) * 100)}%"></i></div>`;
+  const check = (ok, text) => `<div class="check ${L.sessions ? (ok ? 'yes' : 'no') : ''}">${icon(L.sessions ? (ok ? 'check' : 'x') : 'clock', 'sm')}<span>${text}</span></div>`;
+  return `<div class="card card-pad">
+    <div class="row-title">${v.ready ? (v.passed ? 'Passed the live test' : 'Did not pass the live test') : 'Too early to judge'}</div>
+    <div class="muted" style="font-size:13px;margin-top:2px">${v.ready ? (v.passed ? 'A good sign, but one year is not proof.' : 'The rule missed at least one of the marks set before the start.') : 'These marks were set before the first trade. All three must hold at the end.'}</div>
+    <div class="progress num" style="--c:var(--accent)"><span>${Math.min(L.sessions, V.sessions)} of ${V.sessions} days</span>${bar(L.sessions, V.sessions)}</div>
+    <div class="progress num" style="--c:var(--accent)"><span>${Math.min(v.trades, V.trades)} of ${V.trades} trades</span>${bar(v.trades, V.trades)}</div>
+    <div class="checks">${check(v.checks.spy, 'Ahead of SPY')}${check(v.checks.qqq, 'Ahead of QQQ')}${check(v.checks.random, `Ahead of ${V.beatRandomPct}% of random pickers`)}</div></div>`;
+}
+
+function auditCard(L) {
+  const one = (label, a) => `<div class="kpi"><div class="kpi-label">${label}</div><div class="kpi-value num ${tone(a.vsSpy)}">${a.n ? sPct(a.vsSpy * 100, 1) : '—'}</div><div class="kpi-sub num">${a.n ? `average vs SPY, ${a.n} finished` : 'none finished yet'}</div></div>`;
+  return `<div class="kpis">${one('Jumps it bought', L.audit.taken)}${one('Jumps it skipped', L.audit.skipped)}</div>
+    <div class="note">Each jump is followed for ${L.rule.holdSessions} trading days, bought or not. If skipped ones keep doing better, the volume filter isn't helping.</div>`;
+}
+
+const JUMP = { taken: ['Bought', 'up'], extended: ['Held longer', 'info'], volume: ['Skipped', ''], full: ['Skipped', ''] };
+function jumpItem(g) {
+  const [label, c] = JUMP[g.result];
+  const why = g.result === 'full' ? 'all 10 slots were full' : `volume ${num(g.times, 1)}x normal`;
+  return `<button class="row" data-action="quote" data-sym="${esc(g.symbol)}">${badge(g.symbol)}
+    <div class="row-main"><div class="row-title">${esc(g.symbol)} <span class="pill ${c}">${label}</span></div><div class="row-sub num wrap">${shortDay(g.date)}, beat SPY by ${num(g.over * 100, 1)}%<br>${cap(why)}</div></div>
+    <div class="row-end num">${g.ret == null ? '<div class="s faint">Next open</div>' : `<div class="v ${tone(g.ret - g.spy)}">${sPct((g.ret - g.spy) * 100, 1)}</div><div class="s faint">${g.finished ? 'vs SPY' : 'so far'}</div>`}</div></button>`;
+}
+const labTrade = (t) => `<button class="row" data-action="quote" data-sym="${esc(t.symbol)}">${badge(t.symbol, t.pnl >= 0 ? 'long' : 'short')}
+  <div class="row-main"><div class="row-title">${esc(t.symbol)}</div><div class="row-sub num wrap">${shortDay(t.inDate)} to ${shortDay(t.outDate)}<br>${num(t.inPrice)} → ${num(t.outPrice)}</div></div>
+  <div class="row-end num"><div class="v ${tone(t.pnl)}">${sUsd(t.pnl, 0)}</div><div class="s ${tone(t.ret - t.spy)}">${sPct((t.ret - t.spy) * 100, 1)} vs SPY</div></div></button>`;
+
+function ruleCard(L) {
+  const R = L.rule;
+  return `${sectionHead('The locked rule', `<span class="section-meta">Attempt ${L.attempt}</span>`)}<div class="card card-pad rule">
+    <p>After each close, find large stocks that beat SPY by more than ${R.upOverSpy * 100}% that day on over ${R.volumeTimes} times their normal volume.</p>
+    <p>Buy at the next open with ${100 / R.slots}% of the account and sell after ${R.holdSessions} trading days. Up to ${R.slots} stocks at once. Spare money sits in SPY.</p>
+    <p class="faint">${R.stocks} stocks, ${R.costPerSide * 100}% cost per trade. Lock code ${esc(L.hash)}: any change to the rule starts a new attempt from zero.${L.missing.length ? ` No prices found for ${esc(L.missing.join(', '))}.` : ''}</p></div>`;
+}
+
+function oldCouncil() {
+  const a = S.state.account;
+  if (!a.positions.length && !S.closed.length) return '';
+  return `<div class="section">${sectionHead('Old council account', `<span class="section-meta num">${usd(a.equity, 0)}</span>`)}
+    ${a.positions.length ? `<div class="list">${a.positions.map(positionItem).join('')}</div>` : ''}
+    ${S.closed.length ? '<button class="btn secondary block" style="margin-top:12px" data-action="history">Past council trades</button>' : ''}</div>`;
+}
+
+/* ==========================================================================
    Screens
    ========================================================================== */
 const VIEWS = {
   portfolio() {
-    const st = S.state;
-    if (!st) return skeleton();
-    const a = st.account;
-    const [dollars, cents] = num(a.equity, 2).split('.');
-    const pending = st.pending || [];
-    const recent = (S.closed || []).slice(0, 4);
-    const eq = equitySeries();
+    const L = S.lab;
+    if (!S.state || !L) return skeleton();
+    if (!L.enabled) return `<div class="card">${empty('clock', 'Paper test is off', 'It needs real prices, so it does not run on the simulated market.')}</div>`;
+    if (L.waiting) return `<div class="card">${empty('lock', 'The rule is locked', `The test starts from the close on ${dayName(L.firstClose)}. Its first trades can happen at the open on ${dayName(L.firstOpen)}.`)}</div>${problemCard(L)}${ruleCard(L)}`;
+    const by = Object.fromEntries(L.accounts.map((a) => [a.id, a]));
+    const me = by.drift;
+    const [dollars, cents] = num(me.value, 2).split('.');
+    const lead = (me.value - by.spy.value) / L.rule.startingCash;
+    const names = L.next ? L.next.buy.length + L.next.sell.length : 0;
     return `
       <div class="card hero-card">
         <div class="hero">
-          <div class="hero-label">Paper account value ${st.engine.paused ? '<span class="pill">Paused</span>' : '<span class="pill up">Auto-trading</span>'}</div>
+          <div class="hero-label">Ride big up days <span class="pill">${L.live ? 'Live' : 'At the close'}</span></div>
           <div class="hero-value num">$${dollars}<span class="cents">.${cents}</span></div>
-          <div class="hero-delta num"><span class="${tone(a.dayPnl)}">${sUsd(a.dayPnl)} (${sPct(a.dayPnlPct)})</span><span class="faint">Today</span></div>
-          <div class="chart-wrap">${eq.length > 1 ? areaChart(eq, { h: 132 }) : `<div class="chart-empty">Equity curve builds as the council trades</div>`}</div>
-        </div>
-        <div style="padding:0 16px 14px"><div class="segmented ghost">${['1D', '1W', '1M', 'ALL'].map((r) => `<button data-action="seg" data-key="eqRange" data-v="${r}" class="${S.ui.eqRange === r ? 'on' : ''}">${r}</button>`).join('')}</div></div>
-      </div>
-
-      <div class="section" style="margin-top:12px">
-        <div class="kpis">
-          <div class="kpi"><div class="kpi-label">Total return</div><div class="kpi-value num ${tone(a.totalPnl)}">${sUsd(a.totalPnl, 0)}</div><div class="kpi-sub num">${sPct(a.totalPnlPct)} since start</div></div>
-          <div class="kpi"><div class="kpi-label">Cash</div><div class="kpi-value num">${usd(a.cash, 0)}</div><div class="kpi-sub num">${usd(a.buyingPower, 0)} buying power</div></div>
-          <div class="kpi"><div class="kpi-label">Exposure</div><div class="kpi-value num">${num(a.equity ? (a.grossExposure / a.equity) * 100 : 0, 0)}%</div><div class="kpi-sub num">${usd(a.longValue, 0)} L · ${usd(a.shortValue, 0)} S</div></div>
-          <div class="kpi"><div class="kpi-label">Win rate</div><div class="kpi-value num">${st.stats.winRate != null ? `${st.stats.winRate}%` : '—'}</div><div class="kpi-sub num">${st.stats.trades} closed trade${st.stats.trades === 1 ? '' : 's'}</div></div>
+          <div class="hero-delta num"><span class="${tone(me.ret)}">${sPct(me.ret * 100)}</span><span class="faint">since start</span>${L.sessions ? `<span class="faint">·</span><span class="${tone(lead)}">${sPct(lead * 100)}</span><span class="faint">vs SPY</span>` : ''}</div>
+          <div class="race">${me.curve.length > 2 ? raceChart(L.accounts) : '<div class="chart-empty">The chart starts after the first two trading days</div>'}</div>
         </div>
       </div>
-
-      <div class="section">${councilStatusCard()}</div>
+      ${problemCard(L)}
 
       <div class="section">
-        ${sectionHead('Positions', `<span class="section-meta">${a.positions.length} open · ${sUsd(a.unrealized, 0)}</span>`)}
-        ${a.positions.length ? `<div class="list">${a.positions.map(positionItem).join('')}</div>` : `<div class="card">${empty('briefcase', 'No open positions', 'The council is scanning for setups. Trades appear here the moment they execute.')}</div>`}
+        ${sectionHead('Scoreboard', `<span class="section-meta">${plural(L.sessions, 'trading day')}</span>`)}
+        <div class="list">${[...L.accounts].sort((a, b) => b.value - a.value).map((a) => `<div class="row plain board">
+          <span class="key" style="background:${RACE[a.id]}"></span>
+          <div class="row-main"><div class="row-title">${esc(a.name)}</div><div class="row-sub num">Worst drop ${sPct(a.drop * 100, 1)}</div></div>
+          <div class="row-end num"><div class="v">${usd(a.value, 0)}</div><div class="s ${tone(a.ret)}">${sPct(a.ret * 100)}</div></div></div>`).join('')}</div>
+        <div class="note">Every account started with ${usd(L.rule.startingCash, 0)} on ${dayName(L.start)}. ${L.random.n && L.sessions ? `The rule is ahead of ${L.random.beat} of ${L.random.n} random stock pickers.` : ''}</div>
       </div>
 
-      ${pending.length ? `<div class="section">${sectionHead('Queued for the open', `<span class="section-meta">${pending.length}</span>`)}
-        <div class="list">${pending.map((o) => `<button class="row" data-action="decision" data-id="${o.decision_id ?? ''}">
-          <div class="ticker-badge">${icon('clock', 'sm')}</div>
-          <div class="row-main"><div class="row-title">${o.action === 'buy' ? 'Buy' : 'Short'} ${o.qty} ${esc(o.symbol)}</div>
-          <div class="row-sub num">Stop ${num(o.stop)} · Target ${num(o.target)}</div></div>
-          <div class="row-end"><div class="s faint">Fills at 9:30 ET</div></div></button>`).join('')}</div></div>` : ''}
+      <div class="section">${verdictCard(L)}</div>
+
+      ${L.next ? `<div class="section">
+        ${sectionHead('Next open', `<span class="section-meta">${dayName(L.next.on)}</span>`)}
+        ${names ? `<div class="list">${[...L.next.buy.map((x) => [x, 'Buy', 'up']), ...L.next.sell.map((x) => [x, 'Sell', 'down'])].map(([x, w, c]) => `<button class="row" data-action="quote" data-sym="${esc(x)}">${badge(x)}<div class="row-main"><div class="row-title">${esc(x)}</div><div class="row-sub">${w === 'Buy' ? 'Big up day on heavy volume' : 'Holding period is over'}</div></div><span class="pill ${c}">${w}</span></button>`).join('')}</div>` : `<div class="card card-pad muted">No trades planned. The rule checks ${L.rule.stocks} large stocks after every close.</div>`}
+      </div>` : ''}
 
       <div class="section">
-        ${sectionHead('Recent trades', recent.length ? '<button class="section-link" data-action="history">See all</button>' : '')}
-        ${recent.length ? `<div class="list">${recent.map(closedItem).join('')}</div>` : `<div class="card">${empty('inbox', 'No closed trades yet', 'Completed trades and their results will show here.')}</div>`}
-      </div>`;
+        ${sectionHead('Holdings', `<span class="section-meta">${plural(L.positions.length, 'stock')}, ${Math.round(L.inSpy * 100)}% in SPY</span>`)}
+        ${L.positions.length ? `<div class="list">${L.positions.map((p) => `<button class="row" data-action="quote" data-sym="${esc(p.symbol)}">${badge(p.symbol, p.pnl >= 0 ? 'long' : 'short')}
+          <div class="row-main"><div class="row-title">${esc(p.symbol)}</div><div class="row-sub num wrap">Bought ${shortDay(p.inDate)} at ${num(p.inPrice)}<br>${p.sessionsLeft ? `${plural(p.sessionsLeft, 'day')} left` : 'Sells next open'}</div></div>
+          <div class="row-end num"><div class="v ${tone(p.pnl)}">${sUsd(p.pnl, 0)}</div><div class="s ${tone(p.ret)}">${sPct(p.ret * 100, 1)}</div></div></button>`).join('')}</div>` : `<div class="card">${empty('briefcase', 'No stocks yet', 'All the money waits in SPY until a large stock jumps on heavy volume.')}</div>`}
+      </div>
+
+      <div class="section">
+        ${sectionHead('Taken and skipped', L.log.length ? '<button class="section-link" data-action="lab-log">See all</button>' : '')}
+        ${auditCard(L)}
+        ${L.log.length ? `<div class="list" style="margin-top:12px">${L.log.slice(0, 5).map(jumpItem).join('')}</div>` : ''}
+      </div>
+
+      ${L.trades.length ? `<div class="section">${sectionHead('Finished trades', '<button class="section-link" data-action="lab-trades">See all</button>')}<div class="list">${L.trades.slice(0, 4).map(labTrade).join('')}</div></div>` : ''}
+      <div class="section">${ruleCard(L)}</div>
+      ${oldCouncil()}`;
   },
 
   council() {
@@ -353,7 +435,7 @@ const VIEWS = {
     return `
       <div class="card card-pad">
         <div style="font-weight:650">Ask the council</div>
-        <div class="muted" style="font-size:13px;margin-top:2px">Name a ticker to debate it now, or leave blank for the best scanner setups.</div>
+        <div class="muted" style="font-size:13px;margin-top:2px">${S.state?.engine?.councilTrades ? 'Name a ticker to debate it now, or leave blank for the best scanner setups.' : "Get the agents' view on any ticker. They failed their tests, so this is an opinion only and never places a trade."}</div>
         <form data-action="convene" style="display:flex;gap:10px;margin-top:12px;align-items:center">
           <label class="search">${icon('search', 'sm')}<input id="ask-sym" placeholder="Ticker, e.g. NVDA" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" /></label>
           <button class="btn" type="submit" style="flex:none" ${busy ? 'disabled' : ''}>${busy ? 'In session' : 'Convene'}</button>
@@ -378,7 +460,7 @@ const VIEWS = {
       const rows = wl.filter((s) => !['SPY', 'QQQ'].includes(s)).map((s) => by[s]).filter(Boolean);
       body = rows.length ? `<div class="list">${rows.map(quoteItem).join('')}</div>` : skeletonRows();
     } else if (seg === 'movers') {
-      const rows = S.quotes.filter((q) => !wl.includes(q.symbol)).sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct));
+      const rows = S.quotes.filter((q) => !wl.includes(q.symbol) && S.movers.some((m) => m.symbol === q.symbol)).sort((a, b) => Math.abs(b.changePct) - Math.abs(a.changePct));
       body = rows.length ? `<div class="list">${rows.map(quoteItem).join('')}</div>` : `<div class="card">${empty('trend', 'No movers yet', "Today's biggest movers are pulled in from the market screener.")}</div>`;
     } else {
       body = S.scan.length ? `<div class="list">${S.scan.map(scanItem).join('')}</div>` : `<div class="card">${empty('radar', 'No setups flagged', 'The Scout re-runs every scan each minute while the market is open.')}</div>`;
@@ -424,13 +506,15 @@ const VIEWS = {
     const paused = st.engine.paused;
     return `
       <div class="card">
-        <div class="setting" style="padding-top:16px;padding-bottom:16px">
+        ${!st.engine.councilTrades ? `<div class="setting" style="padding-top:16px;padding-bottom:16px"><div style="display:flex;gap:12px;align-items:center"><div class="status-icon live">${icon('lock')}</div>
+          <div><div class="setting-label" style="font-weight:650">Locked paper test</div><div class="setting-help">${S.lab?.waiting ? 'Waiting for its first close' : S.lab?.asOf ? `Runs on its own. Prices recorded to ${dayName(S.lab.live ? S.lab.dates.at(-2) : S.lab.asOf)}` : 'Off'}</div></div></div>
+          <span class="pill ${S.lab?.error ? 'down' : 'up'}">${S.lab?.error ? 'Problem' : 'Running'}</span></div>` : `<div class="setting" style="padding-top:16px;padding-bottom:16px">
           <div style="display:flex;gap:12px;align-items:center">
             <div class="status-icon ${paused ? 'paused' : 'live'}">${icon(paused ? 'pause' : 'bolt')}</div>
             <div><div class="setting-label" style="font-weight:650">Auto-trading</div><div class="setting-help">${paused ? 'Paused — open positions are still managed' : 'Agents execute trades without asking'}</div></div>
           </div>
           <label class="toggle"><input type="checkbox" data-action="pause" ${paused ? '' : 'checked'}><span></span></label>
-        </div>
+        </div>`}
         <div class="setting">
           <div><div class="setting-label">AI models</div><div class="setting-help">${st.llm.enabled ? `${st.llm.calls} calls · ${st.llm.failures} fell back to rules` : 'Add OPENROUTER_API_KEY on the server to give each agent its own model'}</div></div>
           <span class="pill ${st.llm.enabled ? 'up' : 'accent'}">${st.llm.enabled ? 'Connected' : 'Rules mode'}</span>
@@ -445,7 +529,7 @@ const VIEWS = {
         </div>
       </div>
 
-      <div class="section">
+      ${st.engine.councilTrades ? `<div class="section">
         ${sectionHead('Performance')}
         <div class="card"><div class="stats">
           <div class="stat"><span>Closed trades</span><span>${t.trades}</span></div>
@@ -457,10 +541,10 @@ const VIEWS = {
           <div class="stat"><span>Debates held</span><span>${t.decisions}</span></div>
           <div class="stat"><span>Passed on</span><span>${t.passes}</span></div>
         </div></div>
-      </div>
+      </div>` : ''}
 
       <div class="section">
-        ${sectionHead('The council', '<span class="section-meta">Hit rate</span>')}
+        ${sectionHead(st.engine.councilTrades ? 'The council' : 'The council, opinions only', '<span class="section-meta">Hit rate</span>')}
         <div class="list">${st.roster.map((r) => {
           const b = board[r.id];
           return `<div class="agent">${avatar(r.id)}
@@ -471,7 +555,7 @@ const VIEWS = {
         <div class="faint" style="font-size:12px;margin:8px 4px 0">A call is graded once the trade closes, or one day after a pass, by comparing the agent's stance with what the stock did.</div>
       </div>
 
-      <div class="section">
+      ${st.engine.councilTrades ? `<div class="section">
         ${sectionHead('Risk limits')}
         <div class="card">
           ${stepper('minConfidence', 'Confidence to trade', 'Chair must be at least this sure', L.minConfidence, '%')}
@@ -491,7 +575,7 @@ const VIEWS = {
           <div class="muted" style="font-size:13px;margin:2px 0 12px">Closes everything and starts over with fresh cash. Decision history is kept.</div>
           <button class="btn danger block" data-action="reset">Reset account</button>
         </div>
-      </div>`;
+      </div>` : ''}`;
   },
 };
 
@@ -505,38 +589,6 @@ const STEPS = {
 function stepper(key, label, help, value, unit) {
   return `<div class="setting"><div><div class="setting-label">${esc(label)}</div><div class="setting-help">${esc(help)}</div></div>
     <div class="stepper"><button data-action="step" data-key="${key}" data-dir="-1" aria-label="Decrease">−</button><output>${value}${unit}</output><button data-action="step" data-key="${key}" data-dir="1" aria-label="Increase">+</button></div></div>`;
-}
-
-function councilStatusCard() {
-  const e = S.state.engine;
-  const m = e.market;
-  let ic = 'bolt';
-  let cls = '';
-  let title;
-  let sub;
-  if (e.councilBusy && S.live && !S.live.done) {
-    ic = 'council'; cls = 'live pulse';
-    title = `Debating ${S.live.symbol}`;
-    sub = `${S.live.messages.length} of 7 agents have spoken`;
-  } else if (e.paused) {
-    ic = 'pause'; cls = 'paused';
-    title = 'Council paused';
-    sub = 'No new trades. Open positions are still managed.';
-  } else if (!(m.isOpen || m.session === 'pre')) {
-    ic = 'moon';
-    title = 'Standing by';
-    sub = 'Market closed — the council reconvenes at pre-market.';
-  } else {
-    const next = e.lastCouncil ? Math.max(0, Math.round((e.lastCouncil + e.councilEvery * 1000 - Date.now()) / 60000)) : null;
-    title = 'Council on duty';
-    sub = next != null ? `Next round ${next <= 0 ? 'any moment' : `in ~${next} min`} · reacts instantly to big news` : 'Scanning the market';
-  }
-  const last = S.decisions[0];
-  return `<div class="card"><button class="status-card" data-action="tab" data-tab="council">
-      <div class="status-icon ${cls}">${icon(ic)}</div>
-      <div class="row-main"><div class="row-title">${esc(title)}</div><div class="row-sub" style="white-space:normal">${esc(sub)}</div></div>
-      ${icon('chevron', 'chev')}</button>
-    ${last ? `<div class="divider"></div>${decisionItem(last)}` : ''}</div>`;
 }
 
 function quoteItem(q) {
@@ -573,14 +625,6 @@ function closedItem(p) {
 const prettyTrade = (t) => t.replace(/^(BOUGHT|SOLD|SHORTED|COVERED)\b/, (w) => w[0] + w.slice(1).toLowerCase()).replace(/ — /g, ' · ');
 const prettyTrigger = (t) => cap(String(t || '').replace(/^exit-review$/, 'exit review').replace(/^news: /, 'news: '));
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
-
-function equitySeries() {
-  const now = Date.now();
-  const span = { '1D': 86400e3, '1W': 7 * 86400e3, '1M': 30 * 86400e3, ALL: Infinity }[S.ui.eqRange];
-  const pts = S.equity.filter((e) => now - e.ts <= span).map((e) => e.equity);
-  if (S.state?.account && pts.length) pts.push(S.state.account.equity);
-  return pts;
-}
 
 function skeleton() {
   return `<div class="card skeleton" style="height:230px"></div><div class="card skeleton" style="height:140px;margin-top:12px"></div>${skeletonRows()}`;
@@ -772,11 +816,11 @@ function lockScreen(error = '') {
    Data
    ========================================================================== */
 async function loadAll() {
-  const [state, quotes, scan, news, decisions, equity, board, positions] = await Promise.all([
+  const [state, quotes, scan, news, decisions, lab, board, positions] = await Promise.all([
     api('/api/state'), api('/api/quotes'), api('/api/scan'), api('/api/news?limit=100'), api('/api/decisions?limit=100'),
-    api('/api/equity'), api('/api/scoreboard'), api('/api/positions'),
+    api('/api/lab'), api('/api/scoreboard'), api('/api/positions'),
   ]);
-  Object.assign(S, { state, quotes: quotes.quotes, scan: scan.candidates, news: news.news, decisions: decisions.decisions, equity: equity.equity, board, closed: positions.closed });
+  Object.assign(S, { state, lab, quotes: quotes.quotes, movers: quotes.movers, scan: scan.candidates, news: news.news, decisions: decisions.decisions, board, closed: positions.closed });
   S.lastQuotesAt = Math.max(0, ...S.quotes.map((q) => q.updatedAt || 0));
   if (!S.live && S.decisions[0]) {
     const d = await api(`/api/decisions/${S.decisions[0].id}`);
@@ -786,8 +830,8 @@ async function loadAll() {
 }
 
 async function refreshLight() {
-  const [state, decisions, positions] = await Promise.all([api('/api/state'), api('/api/decisions?limit=100'), api('/api/positions')]);
-  Object.assign(S, { state, decisions: decisions.decisions, closed: positions.closed });
+  const [state, decisions, positions, lab] = await Promise.all([api('/api/state'), api('/api/decisions?limit=100'), api('/api/positions'), api('/api/lab')]);
+  Object.assign(S, { state, lab, decisions: decisions.decisions, closed: positions.closed });
   scheduleRender();
 }
 
@@ -800,6 +844,7 @@ function connect() {
     S.lastQuotesAt = Date.now();
     if (S.tab === 'markets' || S.tab === 'portfolio') scheduleRender();
   });
+  es.addEventListener('lab', () => refreshLight());
   es.addEventListener('scan', (e) => {
     S.scan = JSON.parse(e.data);
     if (S.tab === 'markets') scheduleRender();
@@ -836,7 +881,7 @@ function connect() {
       S.live.done = true;
       try { S.live.decision = await api(`/api/decisions/${d.decisionId}`); } catch {}
     }
-    if (S.tab !== 'council' && d.decision !== 'ERROR') toast(`${d.symbol}: ${d.decision === 'PASS' ? 'council passed' : d.decision === 'LONG' ? 'council is buying' : d.decision === 'SHORT' ? 'council is shorting' : d.decision.toLowerCase()}${d.confidence != null ? ` (${Math.round(d.confidence)}%)` : ''}`, 'gavel');
+    if (S.tab !== 'council' && d.decision !== 'ERROR') toast(`${d.symbol}: ${d.decision === 'PASS' ? 'council passed' : !S.state?.engine?.councilTrades ? 'council has an opinion' : d.decision === 'LONG' ? 'council is buying' : d.decision === 'SHORT' ? 'council is shorting' : d.decision.toLowerCase()}${d.confidence != null ? ` (${Math.round(d.confidence)}%)` : ''}`, 'gavel');
     await refreshLight();
   });
   es.addEventListener('engine', () => refreshLight());
@@ -890,6 +935,8 @@ document.addEventListener('click', async (e) => {
   if (a === 'tab') return switchTab(el.dataset.tab);
   if (a === 'close-sheet') return closeSheet();
   if (a === 'history') return showHistory();
+  if (a === 'lab-log') return openSheet('Taken and skipped', `<div class="list">${S.lab.log.map(jumpItem).join('')}</div>`);
+  if (a === 'lab-trades') return openSheet('Finished trades', `<div class="list">${S.lab.trades.map(labTrade).join('')}</div>`);
   if (a === 'seg') { S.ui[el.dataset.key] = el.dataset.v; return render(); }
   if (a === 'debate') return convene(el.dataset.sym, el.dataset.side);
   if (a === 'qchart') {

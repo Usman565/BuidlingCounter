@@ -1,4 +1,5 @@
 // The council: runs a full deliberation on a candidate and executes the Chair's decision.
+import { config } from '../config.js';
 import { db } from '../db.js';
 import { emit, logEvent } from '../bus.js';
 import { getSnapshot, refreshSymbol } from '../market/index.js';
@@ -129,11 +130,12 @@ export async function convene(cand, trigger = 'scan') {
     }
 
     const finalDecision = execute ? verdict.decision : 'PASS';
+    const trade = execute && config.councilTrades; // otherwise this is an opinion and no order is placed
     addMessage(decisionId, 'chair', {
       model: verdict.model,
       stance: execute ? 1 : -1,
       conviction: verdict.confidence / 10,
-      text: `${finalDecision}${execute ? ` ${qty} ${symbol}` : ''} — confidence ${verdict.confidence}%.\n${verdict.text}`,
+      text: `${finalDecision}${trade ? ` ${qty} ${symbol}` : ''} — confidence ${verdict.confidence}%.\n${verdict.text}`,
       data: { decision: finalDecision, confidence: verdict.confidence },
     });
 
@@ -146,21 +148,21 @@ export async function convene(cand, trigger = 'scan') {
       plan.entry ?? snap.price,
       plan.bias === 'none' ? null : plan.stop,
       plan.bias === 'none' ? null : plan.target,
-      execute ? qty : 0,
+      trade ? qty : 0,
       verdict.text.slice(0, 400),
       JSON.stringify({ direction: plan.bias, score: cand.score, hits: cand.hits.map((h) => h.id), regime: regime.text, techQuality: tech.quality }),
       decisionId,
     );
 
     let fill = null;
-    if (execute) {
+    if (trade) {
       fill = await submitEntry({
         symbol, side: plan.bias, qty, entry: plan.entry, stop: plan.stop, target: plan.target, decisionId,
       });
     }
     logEvent(
       'decision',
-      `Council on ${symbol}: ${finalDecision}${execute ? ` ${qty} @ ~${plan.entry} (stop ${plan.stop}, target ${plan.target})` : ''} — ${verdict.confidence}%`,
+      `Council on ${symbol}: ${finalDecision}${!trade && execute ? ' (opinion only, no trade)' : ''}${trade ? ` ${qty} @ ~${plan.entry} (stop ${plan.stop}, target ${plan.target})` : ''} — ${verdict.confidence}%`,
       { decisionId, symbol, decision: finalDecision },
     );
     emit('council_end', { decisionId, symbol, decision: finalDecision, confidence: verdict.confidence, fill });

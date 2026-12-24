@@ -50,3 +50,28 @@ export function marketStatus(ts = Date.now()) {
     label: holiday ? 'HOLIDAY' : weekend ? 'WEEKEND' : session.toUpperCase(),
   };
 }
+
+const isSession = (date) => !HOLIDAYS.has(date) && ![0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+const step = (date, n) => new Date(Date.parse(`${date}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+/** The next trading day after `date`. */
+export function nextSession(date) {
+  let d = step(date, 1);
+  while (!isSession(d)) d = step(d, 1);
+  return d;
+}
+export function prevSession(date) {
+  let d = step(date, -1);
+  while (!isSession(d)) d = step(d, -1);
+  return d;
+}
+/** The latest session whose opening bell has rung: its close is the newest one a fair test can start from. */
+export function lastOpenedSession(ts = Date.now()) {
+  const { date, minutes } = nyParts(ts);
+  return isSession(date) && minutes >= 9 * 60 + 30 ? date : prevSession(date);
+}
+/** The latest session that closed at least 20 minutes ago (late prints and the closing auction need a moment). */
+export function lastFinishedSession(ts = Date.now()) {
+  const { date, minutes } = nyParts(ts);
+  const close = HALF_DAYS.has(date) ? 13 * 60 : 16 * 60;
+  return isSession(date) && minutes >= close + 20 ? date : prevSession(date);
+}

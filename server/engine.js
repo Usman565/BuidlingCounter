@@ -10,11 +10,13 @@ import { capacity } from './agents/risk.js';
 import { openPositions, fillPendingOrders, snapshotEquity } from './broker.js';
 import { managePositions, gradeDecisions } from './monitor.js';
 import { db } from './db.js';
+import { labTick, labWatch } from './lab/index.js';
 import { emit, logEvent } from './bus.js';
 
 const state = { lastQuotes: 0, lastNews: 0, lastCouncil: 0, lastScan: [], running: {} };
 export const engineState = () => ({
   paused: isPaused(),
+  councilTrades: config.councilTrades,
   lastQuotes: state.lastQuotes,
   lastNews: state.lastNews,
   lastCouncil: state.lastCouncil,
@@ -46,12 +48,13 @@ function guard(name, fn) {
 
 const INDEXES = new Set(['SPY', 'QQQ', 'IWM', 'DIA']);
 const held = () => openPositions().map((p) => p.symbol);
+const watched = () => [...new Set([...held(), ...labWatch()])];
 
 export const quotesTick = guard('quotes', async () => {
   const ms = marketStatus();
   // Outside the session prices barely move: refresh every 10 minutes instead.
   if (ms.session === 'closed' && Date.now() - state.lastQuotes < 10 * 60e3 && state.lastQuotes) return;
-  await refreshAll(held());
+  await refreshAll(watched());
   state.lastQuotes = Date.now();
   state.lastScan = runScans();
   emit('quotes', allSnapshots().map(({ spark, dailySpark, ...s }) => ({ ...s, spark: spark.slice(-30) })));
@@ -85,12 +88,12 @@ async function reviewHeldNews() {
 export const newsTick = guard('news', async () => {
   const ms = marketStatus();
   if (ms.session === 'closed' && Date.now() - state.lastNews < 15 * 60e3 && state.lastNews) return;
-  const { hot } = await pollNews(held());
+  const { hot } = await pollNews(watched());
   state.lastNews = Date.now();
   await reviewHeldNews();
 
   // Breaking, high-impact news on a name we don't hold -> fast-track the council
-  if (isPaused() || !(ms.isOpen || ms.session === 'pre') || !capacity().ok) return;
+  if (!config.councilTrades || isPaused() || !(ms.isOpen || ms.session === 'pre') || !capacity().ok) return;
   const holding = new Set(held());
   for (const n of hot) {
     const sym = (n.tickers || []).find((t) => !holding.has(t) && !INDEXES.has(t) && /^[A-Z]{1,5}$/.test(t));
@@ -123,11 +126,11 @@ function recentlyReviewed(symbol, minutes = config.symbolCooldownMin) {
 /** Scheduled council round: take the best fresh candidates to the table. */
 export const councilTick = guard('council', async (force = false) => {
   const ms = marketStatus();
-  if (!force && (isPaused() || !(ms.isOpen || ms.session === 'pre'))) return;
+  if (!force && (!config.councilTrades || isPaused() || !(ms.isOpen || ms.session === 'pre'))) return;
   // Avoid the first 5 minutes of chaos at the open
   if (!force && ms.isOpen && ms.minutesSinceOpen < 5) return;
   const cap = capacity();
-  if (!cap.ok) {
+  if (!cap.ok && config.councilTrades) {
     if (force) logEvent('system', `Council not convened: ${cap.why}.`);
     return;
   }
@@ -144,6 +147,8 @@ export const councilTick = guard('council', async (force = false) => {
   for (const c of picks) await convene(c, force ? 'manual' : 'scheduled scan');
 });
 
+export const paperTestTick = guard('paper test', () => labTick());
+
 export const monitorTick = guard('monitor', async () => {
   await fillPendingOrders();
   managePositions();
@@ -157,6 +162,8 @@ export function startEngine() {
     return setInterval(fn, sec * 1000);
   };
   logEvent('system', `Engine started — ${config.watchlist.length} watchlist names, market data: ${config.marketData}`);
+  if (!config.councilTrades) db.prepare("UPDATE orders SET status = 'cancelled', note = 'council retired' WHERE status = 'pending'").run();
+  loop(paperTestTick, 60);
   // Quotes first so the scanner and council have data.
   quotesTick().then(() => {
     loop(newsTick, config.every.news);

@@ -33,6 +33,8 @@ export const config = {
   maxOpenPositions: num('MAX_OPEN_POSITIONS', 8),
   maxDailyLossPct: num('MAX_DAILY_LOSS_PCT', 3),
   minConfidence: num('MIN_CONFIDENCE', 65),
+  // The council failed its backtests, so it gives opinions only. Set COUNCIL_TRADES=true to let it trade its old account again.
+  councilTrades: bool('COUNCIL_TRADES', 'false'),
   allowShorts: bool('ALLOW_SHORTS', 'true'),
 
   watchlist: list(
