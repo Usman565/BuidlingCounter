@@ -126,6 +126,10 @@ Companies that have since delisted are missing. News was sorted by keywords, not
 buying one to five days later still beats SPY. But QQQ made about the same since 2016 (18.7% against 18.8% a year), the chance of luck is
 about 26% allowing for the 9 finalists, and it makes only about 70-75 trades a year, so a fair live test takes a year or more.
 
+`backtest/ml-check.py` asks whether machine learning picks big up days better than the volume rule, retraining each January on past
+trades only. It doesn't, reliably: 2008-15 worse or level, 2016-26 a little better within the noise, 2024-26 level or worse. The model's stated
+win chances did not match what happened. A 2x ATR stop and a 3x ATR trailing stop both lowered the average result.
+
 Not covered by `run.mjs`: headlines, AI agents, market movers outside the list, the earnings rule, dividends and short-borrow fees.
 
 ## Testing
