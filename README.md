@@ -9,6 +9,7 @@ A Bloomberg-style trading terminal for your phone. It runs a **locked paper test
 `server/lab/rule.js` holds the rule, "ride big up days", and the marks it has to hit. Both were fixed before the first trade.
 - After each close, find stocks (about 100 large ones) that beat SPY by over 4% on more than 2.5x normal volume.
 - Buy at the next open with 10% of the account, sell after 20 sessions, up to 10 at once, spare money in SPY. 0.05% cost a trade.
+- Each account starts with $15,000 CAD. Share prices are in USD; exchange rate moves and conversion fees are left out.
 - Judged after at least 252 sessions and 70 finished trades. It must beat SPY, QQQ and 90% of the random pickers.
 
 How it stays honest:

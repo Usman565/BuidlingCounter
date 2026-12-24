@@ -356,6 +356,7 @@ function ruleCard(L) {
   return `${sectionHead('The locked rule', `<span class="section-meta">Attempt ${L.attempt}</span>`)}<div class="card card-pad rule">
     <p>After each close, find large stocks that beat SPY by more than ${R.upOverSpy * 100}% that day on over ${R.volumeTimes} times their normal volume.</p>
     <p>Buy at the next open with ${100 / R.slots}% of the account and sell after ${R.holdSessions} trading days. Up to ${R.slots} stocks at once. Spare money sits in SPY.</p>
+    <p>Account values and profits are in ${R.currency}. Share prices are in US dollars. Exchange rate moves and conversion fees are left out.</p>
     <p class="faint">${R.stocks} stocks, ${R.costPerSide * 100}% cost per trade. Lock code ${esc(L.hash)}: any change to the rule starts a new attempt from zero.${L.missing.length ? ` No prices found for ${esc(L.missing.join(', '))}.` : ''}</p></div>`;
 }
 
@@ -385,7 +386,7 @@ const VIEWS = {
       <div class="card hero-card">
         <div class="hero">
           <div class="hero-label">Ride big up days <span class="pill">${L.live ? 'Live' : 'At the close'}</span></div>
-          <div class="hero-value num">$${dollars}<span class="cents">.${cents}</span></div>
+          <div class="hero-value num">$${dollars}<span class="cents">.${cents} ${L.rule.currency}</span></div>
           <div class="hero-delta num"><span class="${tone(me.ret)}">${sPct(me.ret * 100)}</span><span class="faint">since start</span>${L.sessions ? `<span class="faint">·</span><span class="${tone(lead)}">${sPct(lead * 100)}</span><span class="faint">vs SPY</span>` : ''}</div>
           <div class="race">${me.curve.length > 2 ? raceChart(L.accounts) : '<div class="chart-empty">The chart starts after the first two trading days</div>'}</div>
         </div>
@@ -398,7 +399,7 @@ const VIEWS = {
           <span class="key" style="background:${RACE[a.id]}"></span>
           <div class="row-main"><div class="row-title">${esc(a.name)}</div><div class="row-sub num">Worst drop ${sPct(a.drop * 100, 1)}</div></div>
           <div class="row-end num"><div class="v">${usd(a.value, 0)}</div><div class="s ${tone(a.ret)}">${sPct(a.ret * 100)}</div></div></div>`).join('')}</div>
-        <div class="note">Every account started with ${usd(L.rule.startingCash, 0)} on ${dayName(L.start)}. ${L.random.n && L.sessions ? `The rule is ahead of ${L.random.beat} of ${L.random.n} random stock pickers.` : ''}</div>
+        <div class="note">Every account started with ${usd(L.rule.startingCash, 0)} ${L.rule.currency} on ${dayName(L.start)}. ${L.random.n && L.sessions ? `The rule is ahead of ${L.random.beat} of ${L.random.n} random stock pickers.` : ''}</div>
       </div>
 
       <div class="section">${verdictCard(L)}</div>

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { RULE, alignBars, replay, scanDay, ruleHash } from '../server/lab/rule.js';
 import { nextSession, prevSession, lastFinishedSession, lastOpenedSession } from '../server/market/clock.js';
 
-const rule = { ...RULE, list: ['AAA', 'BBB', 'CCC'], costPerSide: 0, randomPickers: 20 };
+const rule = { ...RULE, list: ['AAA', 'BBB', 'CCC'], startingCash: 100000, costPerSide: 0, randomPickers: 20 };
 const N = 60;
 const dates = Array.from({ length: N }, (_, i) => new Date(Date.UTC(2026, 0, 1) + i * 864e5).toISOString().slice(0, 10));
 const flat = () => dates.map(() => ({ o: 100, c: 100, v: 1000, div: 0, split: 1 }));
@@ -59,7 +59,7 @@ test('full slots, random pickers and the rule lock', () => {
   assert.deepEqual(x.random, y.random);
   assert.notEqual(ruleHash({ ...RULE, slots: 9 }), ruleHash());
   // If this fails, the locked rule was changed: the live test will restart as a new attempt.
-  assert.equal(ruleHash(), 'f7878aa5b61b');
+  assert.equal(ruleHash(), '9683836d139e');
 });
 
 test('session calendar', () => {

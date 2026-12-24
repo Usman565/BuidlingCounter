@@ -134,7 +134,7 @@ export function labView(now = Date.now()) {
     }
   }
   const done = f.dates.length - 1 - f.start; // finished sessions with money invested
-  const acct = (id, name, a) => ({ id, name, ...Object.fromEntries(Object.entries(curveStats(a.curve)).map(([k, v]) => [k, r4(v)])), curve: a.curve.map((v) => Math.round(v)) });
+  const acct = (id, name, a) => ({ id, name, ...Object.fromEntries(Object.entries(curveStats(a.curve)).map(([k, v]) => [k, r4(v)])), curve: a.curve.map((v) => Math.round(v * 100) / 100) });
   const R = f.out.random; const mid = R.length ? f.dates.slice(f.start).map((_, i) => { const v = R.map((c) => c[i]).sort((p, q) => p - q); return (v[(v.length >> 1) - 1] + v[v.length >> 1]) / 2; }) : [RULE.startingCash];
   const mine = f.out.main.curve.at(-1); const beat = R.filter((c) => c.at(-1) < mine).length;
   const accounts = [acct('drift', 'Ride big up days', out.main), acct('spy', 'S&P 500 (SPY)', out.spy), acct('qqq', 'Nasdaq 100 (QQQ)', out.qqq), acct('random', 'Typical random picker', { curve: mid })];
