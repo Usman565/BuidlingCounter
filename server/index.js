@@ -18,7 +18,9 @@ import { finnhubStatus } from './market/finnhub.js';
 import { secStatus } from './market/sec.js';
 import { agentScoreboard, tradeStats } from './monitor.js';
 import { labView } from './lab/index.js';
-import { oneRead } from './lab/reader.js';
+import { oneRead, checkRead } from './lab/reader.js';
+import { health } from './health.js';
+import { snapshot, stageRestore } from './backup.js';
 import { startEngine, engineState, setPaused, councilTick, lastScan } from './engine.js';
 
 const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
@@ -67,6 +69,8 @@ const routes = {
   }),
   'GET /api/lab': () => labView(),
   'GET /api/lab/read': (q) => ({ read: oneRead(q.get('symbol'), q.get('date')) }),
+  'GET /api/health': () => health(),
+  'POST /api/lab/check': (q, body) => checkRead(String(body.symbol), String(body.date), Boolean(body.ok)),
   'GET /api/quotes': () => ({ quotes: allSnapshots().map(({ dailySpark, ...s }) => s), movers: getMovers(), market: marketStatus() }),
   'GET /api/scan': () => ({ candidates: lastScan().length ? lastScan() : runScans(), scans: SCAN_LIST }),
   'GET /api/news': (q) => ({ news: latestNews(Number(q.get('limit')) || 80, q.get('symbol')) }),
@@ -125,6 +129,8 @@ const server = http.createServer(async (req, res) => {
 
   // Health check for the hosting platform (no data, no passcode needed)
   if (p === '/health') return json(res, 200, { ok: true });
+  // For an outside uptime monitor: 503 when the paper test has stopped collecting. Says nothing else.
+  if (p === '/health/test') { const { ok } = health(); return json(res, ok ? 200 : 503, { ok }); }
 
   if (p.startsWith('/api/')) {
     if (config.appToken) {
@@ -132,6 +138,8 @@ const server = http.createServer(async (req, res) => {
       if (tok !== config.appToken) return json(res, 401, { error: 'unauthorized' });
     }
     if (p === '/api/stream') return stream(req, res);
+    if (p === '/api/backup' && req.method === 'GET') return sendBackup(res);
+    if (p === '/api/restore' && req.method === 'POST') return takeRestore(req, res);
     let m = p.match(/^\/api\/decisions\/(\d+)$/);
     if (m && req.method === 'GET') {
       const d = decisionWithMessages(Number(m[1]));
@@ -173,6 +181,35 @@ const server = http.createServer(async (req, res) => {
   res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
   fs.createReadStream(file).pipe(res);
 });
+
+function sendBackup(res) {
+  try {
+    const { gz } = snapshot(db);
+    res.writeHead(200, { 'content-type': 'application/gzip', 'content-length': gz.length, 'cache-control': 'no-store',
+      'content-disposition': `attachment; filename="council-terminal-${new Date().toISOString().slice(0, 10)}.db.gz"` });
+    res.end(gz, () => setSetting('lastDownload', Date.now()));
+  } catch (e) { json(res, 500, { error: e.message }); }
+}
+
+/** Replacing the whole record is only possible with a passcode set. */
+async function takeRestore(req, res) {
+  if (!config.appToken) return json(res, 403, { error: 'Set APP_TOKEN on the server first' });
+  try {
+    const parts = []; let size = 0;
+    for await (const c of req) { size += c.length; if (size > 300e6) throw new Error('That file is too large'); parts.push(c); }
+    const info = stageRestore(Buffer.concat(parts));
+    logEvent('system', `Restoring a backup with prices to ${info.lastDay}. Restarting.`);
+    json(res, 200, { ok: true, ...info });
+    setTimeout(stop, 500); // the host starts it again, and the restore happens before the database opens
+  } catch (e) { json(res, 400, { error: e.message }); }
+}
+
+function stop() {
+  try { db.close(); } catch { /* already closed */ }
+  process.exit(0);
+}
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
 
 function stream(req, res) {
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });

@@ -2,9 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { config } from './config.js';
+import { applyRestore } from './backup.js';
 
 fs.mkdirSync(config.dataDir, { recursive: true });
-export const db = new DatabaseSync(process.env.DB_FILE || path.join(config.dataDir, 'terminal.db'));
+const FILE = process.env.DB_FILE || path.join(config.dataDir, 'terminal.db');
+applyRestore(FILE);
+export const db = new DatabaseSync(FILE);
 
 db.exec(`
 PRAGMA journal_mode = WAL;

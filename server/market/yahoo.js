@@ -2,14 +2,19 @@
 // Prices for US equities are near real-time during the regular session.
 
 import { nyParts } from './clock.js';
+import { pulse } from '../pulse.js';
 
 const BASE = 'https://query1.finance.yahoo.com';
 const HEADERS = { 'user-agent': 'Mozilla/5.0 (compatible; council-terminal/0.1)', accept: 'application/json' };
 
 async function getJSON(url, timeoutMs = 12000) {
-  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(timeoutMs) });
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url.replace(BASE, '')}`);
-  return res.json();
+  let res;
+  try { res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(timeoutMs) }); } catch (e) { pulse('yahoo', e.message); throw e; }
+  if (!res.ok) {
+    if (res.status !== 404) pulse('yahoo', `HTTP ${res.status}`); // 404 is an unknown symbol, not an outage
+    throw new Error(`HTTP ${res.status} for ${url.replace(BASE, '')}`);
+  }
+  const j = await res.json(); pulse('yahoo'); return j;
 }
 
 /** OHLCV bars. range: 1d,5d,1mo,6mo,1y  interval: 1m,5m,15m,1h,1d */

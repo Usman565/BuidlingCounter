@@ -5,8 +5,8 @@ import { db, tx, getSetting, setSetting } from '../db.js';
 import { emit, logEvent } from '../bus.js';
 import { getSnapshot } from '../market/index.js';
 import { fetchDaily } from '../market/yahoo.js';
-import { nyParts, nextSession, lastFinishedSession, lastOpenedSession } from '../market/clock.js';
-import { readerTick, readerBoard, readsVersion, allReads, aiCostByDay } from './reader.js';
+import { nyParts, nextSession, lastFinishedSession, lastOpenedSession, openTime } from '../market/clock.js';
+import { readerTick, readerBoard, readsVersion, allReads, aiCostByDay, weakJumps } from './reader.js';
 import { RULE, rand, ruleHash, labSymbols, alignBars, replay, curveStats } from './rule.js';
 
 db.exec(`
@@ -118,7 +118,7 @@ const mean = (a) => (a.length ? a.reduce((p, q) => p + q, 0) / a.length : null);
 function reader(f, now) {
   const key = `${f.key}|${readsVersion()}`;
   if (state.board?.key !== key) {
-    const weak = new Set(allReads().filter((r) => r.status === 'read' && r.label === 'weak').map((r) => `${r.symbol}|${r.date}`));
+    const weak = weakJumps();
     const cost = aiCostByDay(); const days = Object.keys(cost);
     const fee = (i) => days.reduce((t, d) => t + (d > (i === f.start + 1 ? '' : f.dates[i - 1]) && d <= f.dates[i] ? cost[d] : 0), 0);
     const out = replay({ X: f.X, dates: f.dates, start: f.start, nextSession, twins: false, skip: (s, d) => weak.has(`${s}|${d}`), fee });
@@ -175,6 +175,16 @@ export function labView(now = Date.now()) {
   };
 }
 
+export function labHealth(now = Date.now()) {
+  if (!on) return { enabled: false };
+  const recorded = lastRecorded(); const expected = lastFinishedSession(now);
+  return {
+    enabled: true, recorded, expected, error: state.error, lastLoop: state.lastLoop || null,
+    missing: state.missing.filter((x) => db.prepare('SELECT 1 FROM lab_bars WHERE symbol = ? LIMIT 1').get(x)), // only stocks that used to have prices
+    behind: !recorded || recorded < expected, overdue: now > openTime(expected) + 9.5 * 3600e3, // three hours after the close
+  };
+}
+
 export async function labTick(now = Date.now()) {
   if (!on || state.trying || now < state.nextTry) return;
   currentRun(now);
@@ -190,7 +200,7 @@ export async function labTick(now = Date.now()) {
       }
       emit('lab', {});
     }
-    state.nextTry = now + 60e3;
+    state.nextTry = now + 60e3; state.lastLoop = now;
     const f = finished();
     if (f) await readerTick(f.out.log, now).catch((e) => logEvent('error', `News reader: ${e.message}`));
   } catch (e) {

@@ -345,6 +345,54 @@ const CATALYST = { earnings: 'Earnings', raised_outlook: 'Raised outlook', deal_
 const FLAG = { selling_new_shares: 'Selling new shares', debt_or_cash_problem: 'Debt or cash problem', one_off_gain: 'One-off gain', not_binding: 'Not binding', accounting_concern: 'Accounting concern', mixed_results: 'Mixed results', rumor_only: 'Rumor only', old_news: 'Old news' };
 const newsPill = (n) => (NEWS[n] ? `<span class="pill ${NEWS[n][1]}">${NEWS[n][0]}</span>` : '');
 
+const HEALTH = { ok: ['Working', 'up'], warn: ['Check', 'accent'], bad: ['Stopped', 'down'], wait: ['Waiting', ''], off: ['Off', ''] };
+const worst = (H) => (H.items.some((i) => i.status === 'bad') ? 'bad' : H.items.some((i) => i.status === 'warn') ? 'warn' : 'ok');
+const span = (ms) => (ms < 3600e3 ? `${Math.max(1, Math.round(ms / 60e3))} min` : ms < 48 * 3600e3 ? plural(Math.round(ms / 3600e3), 'hour') : plural(Math.round(ms / 864e5), 'day'));
+/** Shown on the home tab only when something needs you. */
+function healthAlert() {
+  const bad = S.health?.items.filter((i) => i.status === 'bad') || [];
+  return bad.length ? `<button class="card reader warn" data-action="health">${icon('alert', 'sm')}<div><b>${esc(bad[0].name)}</b>: ${esc(bad[0].text || 'stopped working')}${bad.length > 1 ? `, and ${bad.length - 1} more` : ''}</div></button>` : '';
+}
+async function loadHealth() { try { S.health = await api('/api/health'); } catch { /* keep the last one */ } }
+
+async function showHealth() {
+  await loadHealth(); const H = S.health; if (!H) return;
+  openSheet('System health', `
+    <div class="list health">${H.items.map((i) => `<div class="row plain"><div class="row-main"><div class="row-title">${esc(i.name)}</div>
+      <div class="row-sub">${[i.text && esc(i.text), i.at && `last ${ago(i.at)}`, i.fails && `${plural(i.fails, 'failed request')} today`].filter(Boolean).join(' · ') || 'No problems'}</div></div>
+      <span class="pill ${HEALTH[i.status][1]}">${HEALTH[i.status][0]}</span></div>`).join('')}</div>
+    <div class="note">Running for ${span(Date.now() - H.upSince)}, started ${plural(H.boots, 'time')} since ${dateTime(H.first)}.${H.wasOffFor > 600e3 ? ` It was off for ${span(H.wasOffFor)} before this start.` : ''}</div>
+    <div class="section">${sectionHead('Backups')}<div class="card card-pad"><div class="muted" style="font-size:14px">The server makes a checked copy every day and keeps 14. Those sit on the same disk, so save your own copy each week.</div>
+      <button class="btn block" style="margin-top:14px" data-action="backup">Download a copy</button>
+      <button class="btn secondary block" style="margin-top:8px" data-action="restore">Restore from a copy</button></div></div>`);
+}
+
+async function downloadBackup() {
+  const res = await fetch('/api/backup', { headers: token ? { 'x-token': token } : {} });
+  if (!res.ok) throw new Error('The copy could not be made');
+  const blob = await res.blob(); const name = `council-terminal-${new Date().toISOString().slice(0, 10)}.db.gz`;
+  const file = new File([blob], name, { type: 'application/gzip' });
+  if (/iPhone|iPad/.test(navigator.userAgent) && navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60e3); toast('Copy saved', 'check');
+}
+
+function restoreBackup() {
+  const pick = document.createElement('input'); pick.type = 'file';
+  pick.onchange = async () => {
+    const f = pick.files[0];
+    if (!f || !confirm(`Replace everything on the server with ${f.name}? The current records are set aside on the server, not deleted.`)) return;
+    try {
+      const res = await fetch('/api/restore', { method: 'POST', headers: { 'content-type': 'application/octet-stream', ...(token ? { 'x-token': token } : {}) }, body: f });
+      const j = await res.json(); if (!res.ok) throw new Error(j.error);
+      toast(`Restored to ${j.lastDay || 'an empty start'}. Restarting`, 'check', 6000); setTimeout(() => location.reload(), 12000);
+    } catch (e) { toast(e.message, 'alert', 6000); }
+  };
+  pick.click();
+}
+
 function readerCard(L) {
   const R = L.reader;
   const status = !R.key ? ['No AI key', 'accent'] : R.error ? ['Problem', 'down'] : R.spent + 0.1 > R.cap ? ['Limit reached', 'accent'] : ['Reading', 'up'];
@@ -357,7 +405,7 @@ function readerCard(L) {
 function showReader() {
   const R = S.lab.reader; const T = R.tests;
   const ask = (result, q, a) => { const ok = R.judged >= R.needed ? result : null; return `<div class="check ${ok == null ? '' : ok ? 'yes' : 'no'}" style="align-items:flex-start">${icon(ok == null ? 'clock' : ok ? 'check' : 'x', 'sm')}<div><div style="color:var(--text)">${q}</div><div class="faint" style="font-size:13px">${a}</div></div></div>`; }; // no ticks or crosses before the review
-  const table = (list, name) => `<div class="list">${list.map((g) => `<div class="row plain"><div class="row-main"><div class="row-title">${name(g.name)}</div><div class="row-sub num">${g.n} read, ${g.finished} finished</div></div><div class="row-end num"><div class="v ${tone(g.vsSpy)}">${g.vsSpy == null ? '—' : sPct(g.vsSpy * 100, 1)}</div><div class="s faint">vs SPY</div></div></div>`).join('')}</div>`;
+  const table = (list, name) => `<div class="list">${list.map((g) => `<div class="row plain"><div class="row-main"><div class="row-title">${name(g.name)}</div><div class="row-sub num">${g.finished} of ${g.n} finished${g.wins == null ? '' : `, ${Math.round(g.wins * 100)}% beat SPY`}</div></div><div class="row-end num"><div class="v ${tone(g.vsSpy)}">${g.vsSpy == null ? '—' : sPct(g.vsSpy * 100, 1)}</div><div class="s faint">vs SPY</div></div></div>`).join('')}</div>`;
   const missed = Object.entries(R.missed).map(([k, n]) => `${n}: ${WHY_NOT[k]}`).join(', ');
   openSheet('News reader', `
     <div class="card card-pad"><div class="row-title">${R.judged >= R.needed ? 'Ready for its first review' : `First review at ${R.needed} finished jumps`}</div>
@@ -367,12 +415,16 @@ function showReader() {
         ${ask(T.beatsSpy.ok, 'Do its strong jumps beat SPY?', T.beatsSpy.value == null ? 'None finished yet' : `${sPct(T.beatsSpy.value * 100, 1)} on average over ${S.lab.rule.holdSessions} trading days`)}
         ${ask(T.improves.ok, 'Would skipping weak news improve the account?', T.improves.ok == null ? 'Same as the rule so far' : `${usd(T.improves.filtered, 0)} after AI costs, against ${usd(T.improves.rule, 0)}. Worst drop ${sPct(T.improves.filteredDrop * 100, 1)}, against ${sPct(T.improves.ruleDrop * 100, 1)}`)}
       </div></div>
-    <div class="section" style="margin-top:20px">${sectionHead('By label')}${table(R.labels, (n) => NEWS[n][0])}</div>
+    <div class="section" style="margin-top:20px">${sectionHead('Your check')}<div class="card card-pad"><div class="row-title num">${Math.min(R.checks.checked, R.checks.of)} of ${R.checks.of} readings checked</div>
+      <div class="muted" style="font-size:13px;margin-top:2px">${R.checks.checked ? `You agreed with ${R.checks.right} of ${R.checks.checked}. ` : ''}Compare each reading with its sources before trusting the labels.</div>
+      ${R.checks.next && R.checks.checked < R.checks.of ? `<button class="btn block" style="margin-top:14px" data-action="lab-read" data-sym="${esc(R.checks.next.symbol)}" data-date="${esc(R.checks.next.date)}">Check the next one</button>` : ''}</div></div>
+    <div class="section">${sectionHead('By label')}${table(R.labels, (n) => NEWS[n][0])}</div>
     ${R.catalysts.length ? `<div class="section">${sectionHead('By reason')}${table(R.catalysts, (n) => CATALYST[n])}</div>` : ''}
+    ${R.insiders.n ? `<div class="section">${sectionHead('Insiders bought in the last 90 days')}${table([R.insiders], () => 'Insider buying')}</div>` : ''}
     <div class="section">${sectionHead('Running')}<div class="card"><div class="stats">
       <div class="stat"><span>Recorded</span><span>${R.recorded}</span></div><div class="stat"><span>Read by AI</span><span>${R.read}</span></div>
       <div class="stat"><span>Waiting</span><span>${R.waiting}</span></div><div class="stat"><span>Spent this month</span><span>${usd(R.spent)} of ${usd(R.cap, 0)}</span></div></div></div>
-      <div class="note">${missed ? `Not read: ${esc(missed)}. ` : ''}${R.error ? `Last problem: ${esc(R.error)}. ` : ''}Model ${esc(shortModel(R.model))}, spec ${esc(R.spec)}.</div></div>`);
+      <div class="note">${R.coverage != null ? `AI has read ${Math.round(R.coverage * 100)}% of jumps since it started. ${R.coverage < 0.9 ? 'That is low, so read the results with care. ' : ''}` : ''}${missed ? `Not read: ${esc(missed)}. ` : ''}${R.error ? `Last problem: ${esc(R.error)}. ` : ''}Model ${esc(shortModel(R.model))}, spec ${esc(R.spec)}.</div></div>`);
 }
 
 async function showRead(symbol, date) {
@@ -394,7 +446,8 @@ async function showRead(symbol, date) {
       ${F.insiders ? `<div class="setting"><div class="setting-label">Insider trades, 90 days</div><div class="num">${plural(F.insiders.buys, 'buy')}, ${plural(F.insiders.sells, 'sale')}</div></div>` : ''}</div></div>` : ''}
     <div class="section">${sectionHead('Sources', `<span class="section-meta">${r.sources.length}</span>`)}${r.sources.length ? `<div class="list">${r.sources.map((x, i) => `<a class="row plain" href="${esc(/^https:/.test(x.link) ? x.link : '#')}" target="_blank" rel="noopener"><div class="row-main"><div class="setting-label">${i + 1}. ${esc(x.title)}</div><div class="row-sub">${esc(x.publisher)}, ${dateTime(x.publishedAt)}</div></div></a>`).join('')}</div>` : '<div class="muted">None saved.</div>'}</div>
     <div class="note">Saved ${dateTime(r.recordedAt)}${r.analysedAt ? `, read ${dateTime(r.analysedAt)} by ${esc(shortModel(r.model))}` : ''}. This record can't be edited.</div>`,
-  `<button class="btn secondary block" data-action="quote" data-sym="${esc(symbol)}">View ${esc(symbol)}</button>`);
+  a ? `<div style="display:flex;gap:8px"><button class="btn ${r.check === 0 ? '' : 'secondary'}" style="flex:1" data-action="lab-check" data-ok="0" data-sym="${esc(symbol)}" data-date="${esc(date)}">Looks wrong</button><button class="btn ${r.check === 1 ? '' : 'secondary'}" style="flex:1" data-action="lab-check" data-ok="1" data-sym="${esc(symbol)}" data-date="${esc(date)}">Looks right</button></div>`
+    : `<button class="btn secondary block" data-action="quote" data-sym="${esc(symbol)}">View ${esc(symbol)}</button>`);
 }
 
 const JUMP = { taken: ['Bought', 'up'], extended: ['Held longer', 'info'], volume: ['Skipped', ''], full: ['Skipped', ''] };
@@ -433,7 +486,7 @@ const VIEWS = {
     const L = S.lab;
     if (!S.state || !L) return skeleton();
     if (!L.enabled) return `<div class="card">${empty('clock', 'Paper test is off', 'It needs real prices, so it does not run on the simulated market.')}</div>`;
-    if (L.waiting) return `<div class="card">${empty('lock', 'The rule is locked', `The test starts from the close on ${dayName(L.firstClose)}. Its first trades can happen at the open on ${dayName(L.firstOpen)}.`)}</div>${problemCard(L)}${ruleCard(L)}`;
+    if (L.waiting) return `<div class="card">${empty('lock', 'The rule is locked', `The test starts from the close on ${dayName(L.firstClose)}. Its first trades can happen at the open on ${dayName(L.firstOpen)}.`)}</div>${healthAlert() || problemCard(L)}${ruleCard(L)}`;
     const by = Object.fromEntries(L.accounts.map((a) => [a.id, a]));
     const me = by.drift;
     const [dollars, cents] = num(me.value, 2).split('.');
@@ -448,7 +501,7 @@ const VIEWS = {
           <div class="race">${me.curve.length > 2 ? raceChart(L.accounts) : '<div class="chart-empty">The chart starts after the first two trading days</div>'}</div>
         </div>
       </div>
-      ${problemCard(L)}
+      ${healthAlert() || problemCard(L)}
 
       <div class="section">
         ${sectionHead('Scoreboard', `<span class="section-meta">${plural(L.sessions, 'trading day')}</span>`)}
@@ -575,6 +628,10 @@ const VIEWS = {
           </div>
           <label class="toggle"><input type="checkbox" data-action="pause" ${paused ? '' : 'checked'}><span></span></label>
         </div>`}
+        <button class="setting" style="width:100%;text-align:left" data-action="health">
+          <div><div class="setting-label">System health</div><div class="setting-help">Data sources, AI budget and backups</div></div>
+          ${S.health ? `<span class="pill ${worst(S.health) === 'ok' ? 'up' : worst(S.health) === 'bad' ? 'down' : 'accent'}">${{ ok: 'All good', warn: 'Check', bad: 'Problem' }[worst(S.health)]}</span>` : ''}
+        </button>
         <div class="setting">
           <div><div class="setting-label">Council AI</div><div class="setting-help">${st.llm.enabled ? `${st.llm.calls} calls · ${st.llm.failures} fell back to rules` : 'The council uses fixed rules. The OpenRouter key is kept for the news reader.'}</div></div>
           <span class="pill ${st.llm.enabled ? 'up' : 'accent'}">${st.llm.enabled ? 'Connected' : 'Rules mode'}</span>
@@ -878,7 +935,7 @@ function lockScreen(error = '') {
 async function loadAll() {
   const [state, quotes, scan, news, decisions, lab, board, positions] = await Promise.all([
     api('/api/state'), api('/api/quotes'), api('/api/scan'), api('/api/news?limit=100'), api('/api/decisions?limit=100'),
-    api('/api/lab'), api('/api/scoreboard'), api('/api/positions'),
+    api('/api/lab'), api('/api/scoreboard'), api('/api/positions'), loadHealth(),
   ]);
   Object.assign(S, { state, lab, quotes: quotes.quotes, movers: quotes.movers, scan: scan.candidates, news: news.news, decisions: decisions.decisions, board, closed: positions.closed });
   S.lastQuotesAt = Math.max(0, ...S.quotes.map((q) => q.updatedAt || 0));
@@ -890,7 +947,7 @@ async function loadAll() {
 }
 
 async function refreshLight() {
-  const [state, decisions, positions, lab] = await Promise.all([api('/api/state'), api('/api/decisions?limit=100'), api('/api/positions'), api('/api/lab')]);
+  const [state, decisions, positions, lab] = await Promise.all([api('/api/state'), api('/api/decisions?limit=100'), api('/api/positions'), api('/api/lab'), loadHealth()]);
   Object.assign(S, { state, lab, decisions: decisions.decisions, closed: positions.closed });
   scheduleRender();
 }
@@ -995,6 +1052,13 @@ document.addEventListener('click', async (e) => {
   if (a === 'tab') return switchTab(el.dataset.tab);
   if (a === 'close-sheet') return closeSheet();
   if (a === 'history') return showHistory();
+  if (a === 'health') return showHealth();
+  if (a === 'backup') return downloadBackup().catch((e) => toast(e.message, 'alert'));
+  if (a === 'restore') return restoreBackup();
+  if (a === 'lab-check') {
+    S.lab.reader.checks = await api('/api/lab/check', { symbol: el.dataset.sym, date: el.dataset.date, ok: el.dataset.ok === '1' }).then((c) => ({ ...S.lab.reader.checks, ...c }));
+    toast('Check saved', 'check', 1500); return showReader();
+  }
   if (a === 'lab-reader') return showReader();
   if (a === 'lab-read') return showRead(el.dataset.sym, el.dataset.date);
   if (a === 'lab-log') return openSheet('Taken and skipped', `<div class="list">${S.lab.log.map(jumpItem).join('')}</div>`);

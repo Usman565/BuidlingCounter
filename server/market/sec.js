@@ -2,6 +2,7 @@
 // The feed says WHAT was filed (item codes), not whether it is good or bad news, so most
 // filings are scored neutral: they raise attention, and price decides the direction.
 import { config } from '../config.js';
+import { pulsed } from '../pulse.js';
 
 const UA = `council-terminal/0.1${config.secContact ? ` (${config.secContact})` : ' (personal research tool)'}`;
 
@@ -87,11 +88,18 @@ export function parseFilings(symbol, cik, sub, sinceTs) { // newest first
   return out;
 }
 
-async function getJSON(url) {
-  const res = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(15e3) });
-  if (!res.ok) throw new Error(`SEC HTTP ${res.status}`);
-  return res.json();
+// Every SEC request goes through here, at most 5 a second for the whole app (the SEC's limit is 10).
+let nextSlot = 0;
+export async function secGet(url, read = (r) => r.json()) {
+  const at = Math.max(Date.now(), nextSlot); nextSlot = at + 200;
+  if (at > Date.now()) await new Promise((r) => setTimeout(r, at - Date.now()));
+  return pulsed('sec', async () => {
+    const res = await fetch(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(20e3) });
+    if (!res.ok) throw new Error(`SEC HTTP ${res.status}`);
+    return read(res);
+  });
 }
+const getJSON = (url) => secGet(url);
 
 let fullMap = null;
 let mapTriedAt = 0;
@@ -119,7 +127,6 @@ export async function fetchFilings(symbols, sinceTs) {
   }
   const out = [];
   let failed = 0;
-  // 3 at a time stays far below the SEC's 10-requests-a-second limit
   for (let i = 0; i < targets.length; i += 3) {
     await Promise.all(targets.slice(i, i + 3).map(async ([s, cik]) => {
       try {
@@ -154,7 +161,5 @@ export async function filingText(f) {
   const files = (await getJSON(`${dir}index.json`)).directory.item.map((x) => x.name).filter((n) => /\.html?$/i.test(n));
   const pick = files.find((n) => /ex[-_x]?(hibit)?[-_]?99[-_.d]?0?1/i.test(n)) || files.find((n) => /ex[-_x]?(hibit)?[-_]?99|press|release/i.test(n)) || f.link.slice(dir.length);
   if (!pick) return '';
-  const res = await fetch(dir + pick, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(20e3) });
-  if (!res.ok) throw new Error(`SEC HTTP ${res.status}`);
-  return toText(await res.text());
+  return toText(await secGet(dir + pick, (r) => r.text()));
 }

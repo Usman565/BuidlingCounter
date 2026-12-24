@@ -1,4 +1,5 @@
 // The engine: background loops that keep the desk running 24/7.
+import { healthTick } from './health.js';
 import { config } from './config.js';
 import { getSetting, setSetting } from './db.js';
 import { refreshAll, getSnapshot, allSnapshots, refreshSymbol } from './market/index.js';
@@ -164,6 +165,7 @@ export function startEngine() {
   logEvent('system', `Engine started — ${config.watchlist.length} watchlist names, market data: ${config.marketData}`);
   if (!config.councilTrades) db.prepare("UPDATE orders SET status = 'cancelled', note = 'council retired' WHERE status = 'pending'").run();
   loop(paperTestTick, 60);
+  loop(guard('health', () => healthTick()), 60);
   // Quotes first so the scanner and council have data.
   quotesTick().then(() => {
     loop(newsTick, config.every.news);

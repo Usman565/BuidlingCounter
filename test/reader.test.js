@@ -79,6 +79,12 @@ test('nothing published later gets in, and duplicates merge', () => {
   assert.deepEqual(m.earlier.map((x) => x.title), ['Acme before']);
 });
 
+test('a crash in the middle of a call still counts against the cap', async () => {
+  const t = Date.parse('2027-05-05T21:30:00Z'); let seen;
+  await readerTick([jump('GGG', '2027-05-05')], t, { gather, ask: async () => { seen = spentThisMonth(t); return { raw: answer(), cost: 0.02, model: 'm' }; }, hasKey: yes });
+  assert.ok(Math.abs(seen - READER.reservePerCall) < 1e-9); assert.ok(Math.abs(spentThisMonth(t) - 0.02) < 1e-9);
+});
+
 test('a busy day is saved in batches', async () => {
   const many = Array.from({ length: 12 }, (_, k) => jump(`M${k}`, '2027-04-07')); const t = Date.parse('2027-04-07T21:30:00Z');
   const saved = () => many.filter((g) => oneRead(g.symbol, g.date)).length;

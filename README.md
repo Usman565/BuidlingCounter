@@ -29,6 +29,15 @@ checks against the sources. **It never trades and the rule doesn't know it exist
 - First review at 300 finished jumps, 20 trading days each. Three questions fixed in advance: does strong beat weak, does strong beat SPY,
   and would skipping weak jumps improve the whole account after AI costs? It is never promoted to trading automatically.
 
+### Keeping the records safe
+- **Team → System health** shows when each source last worked, failed requests, the AI budget, storage and backups. The home tab warns you
+  when something stops. On Railway it also warns if the database isn't on a volume.
+- The server can't warn you if it is down itself. Point a free uptime monitor at `https://YOUR-APP/health/test`: it answers 200 when all is
+  well and 503 when the test has stopped collecting.
+- A checked copy of the database is made daily (14 kept, on the same disk). Download your own each week from System health.
+  **Restore** there checks the file, sets the old database aside and restarts. It needs `APP_TOKEN`.
+- Set `SEC_CONTACT` to an email address: the SEC asks automated tools to give one. Requests are held to 5 a second (the limit is 10).
+
 The council below failed its backtests, so it **no longer trades**. `COUNCIL_TRADES=true` turns its old account back on.
 
 ## The council
@@ -80,7 +89,7 @@ docker build -t council . && docker run -d -p 8080:8080 -v council-data:/data --
 ### Deploy on Railway (recommended)
 `railway.json` is included, so Railway builds and runs it with no extra configuration.
 1. railway.app → **New Project → Deploy from GitHub repo** → pick this repo.
-2. Service → **Variables**: add `APP_TOKEN` (your passcode). Optional: `OPENROUTER_API_KEY`, `FINNHUB_API_KEY`.
+2. Service → **Variables**: add `APP_TOKEN` (your passcode). Recommended: `OPENROUTER_API_KEY`, `FINNHUB_API_KEY`, `SEC_CONTACT`.
 3. Service → right-click/⋯ → **Attach volume**, mount path `/data` (keeps your account and history across redeploys).
 4. Service → **Settings → Networking → Generate Domain**. That's your app's address.
 

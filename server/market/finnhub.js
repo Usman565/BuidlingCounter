@@ -1,5 +1,6 @@
 // Finnhub (free key): earnings calendar, backup prices, and headlines Yahoo doesn't carry.
 import { config } from '../config.js';
+import { pulse } from '../pulse.js';
 
 export const finnhubOn = () => Boolean(config.finnhubKey) && config.marketData !== 'sim';
 
@@ -8,8 +9,10 @@ export const finnhubStatus = () => ({ enabled: finnhubOn(), ...status });
 
 // The free plan allows 60 calls a minute. News stops at 40 so a price check always has room.
 const calls = [];
+let restUntil = 0; // after a "too many requests" answer, leave Finnhub alone for a minute
 function takeSlot(max) {
   const now = Date.now();
+  if (now < restUntil) throw new Error('Finnhub is resting after too many requests');
   while (calls.length && now - calls[0] > 60e3) calls.shift();
   if (calls.length >= max) throw new Error('Finnhub rate budget used up');
   calls.push(now);
@@ -22,13 +25,16 @@ async function get(path, max = 55) {
       headers: { 'x-finnhub-token': config.finnhubKey, accept: 'application/json' },
       signal: AbortSignal.timeout(12e3),
     });
+    if (res.status === 429) restUntil = Date.now() + 61e3;
     if (!res.ok) throw new Error(res.status === 401 ? 'Finnhub rejected the API key' : `Finnhub HTTP ${res.status}`);
     const j = await res.json();
     status.lastOk = Date.now();
     status.lastError = null;
+    pulse('finnhub');
     return j;
   } catch (e) {
     status.lastError = e.message;
+    pulse('finnhub', e.message);
     throw e;
   }
 }

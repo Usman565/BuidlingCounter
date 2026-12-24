@@ -428,3 +428,6 @@ button.reader { display: block; width: 100%; text-align: left; padding: 16px; }
 .quote .faint { font-size: 12px; margin-top: 6px; }
 a.row { color: inherit; }
 .check .ico, .check svg { flex-shrink: 0; }
+.check i { flex-shrink: 0; }
+button.reader.warn { display: flex; align-items: flex-start; }
+.health .row-sub { white-space: normal; }
