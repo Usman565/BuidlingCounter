@@ -18,6 +18,7 @@ import { finnhubStatus } from './market/finnhub.js';
 import { secStatus } from './market/sec.js';
 import { agentScoreboard, tradeStats } from './monitor.js';
 import { labView } from './lab/index.js';
+import { oneRead } from './lab/reader.js';
 import { startEngine, engineState, setPaused, councilTick, lastScan } from './engine.js';
 
 const PUBLIC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
@@ -65,6 +66,7 @@ const routes = {
     watchlist: config.watchlist,
   }),
   'GET /api/lab': () => labView(),
+  'GET /api/lab/read': (q) => ({ read: oneRead(q.get('symbol'), q.get('date')) }),
   'GET /api/quotes': () => ({ quotes: allSnapshots().map(({ dailySpark, ...s }) => s), movers: getMovers(), market: marketStatus() }),
   'GET /api/scan': () => ({ candidates: lastScan().length ? lastScan() : runScans(), scans: SCAN_LIST }),
   'GET /api/news': (q) => ({ news: latestNews(Number(q.get('limit')) || 80, q.get('symbol')) }),
@@ -185,6 +187,6 @@ function stream(req, res) {
 }
 
 server.listen(config.port, () => {
-  console.log(`Council Terminal on http://localhost:${config.port}  (AI council: ${llmStats().enabled ? 'ON' : 'rules-only, set OPENROUTER_API_KEY'})`);
+  console.log(`Council Terminal on http://localhost:${config.port}  (AI council: ${llmStats().enabled ? 'ON' : 'rules only'})`);
   if (process.env.NO_ENGINE !== 'true') startEngine();
 });

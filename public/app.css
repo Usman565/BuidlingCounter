@@ -423,3 +423,8 @@ button.row:active, a.row:active { background: var(--surface-2); }
 .rule p { margin: 0 0 10px; font-size: 14px; line-height: 1.5; }
 .rule p:last-child { margin: 0; font-size: 13px; }
 .row-sub.wrap { white-space: normal; line-height: 1.4; }
+button.reader { display: block; width: 100%; text-align: left; padding: 16px; }
+.quote { font-size: 14px; line-height: 1.5; }
+.quote .faint { font-size: 12px; margin-top: 6px; }
+a.row { color: inherit; }
+.check .ico, .check svg { flex-shrink: 0; }

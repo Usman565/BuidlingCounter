@@ -20,6 +20,15 @@ How it stays honest:
 - `node backtest/lab-check.mjs` replays past prices through the same code (run `hunt.mjs` first). It matches the published backtest:
   24.5% a year since February 2024.
 
+### The news reader (record only)
+For every jump, bought or skipped, the app saves the news and SEC filings that were public before the next open. With
+`OPENROUTER_API_KEY` set, one AI reading labels the reason strong, neutral, weak or insufficient, with word-for-word quotes that the app
+checks against the sources. **It never trades and the rule doesn't know it exists.** `server/lab/reader-spec.js` fixes the model, prompt and labels.
+- The database refuses edits and deletes. Anything read after the next open would know the future, so it is marked late instead.
+- Spending stops at $5 a month. Without a key or budget the sources are still saved.
+- First review at 300 finished jumps, 20 trading days each. Three questions fixed in advance: does strong beat weak, does strong beat SPY,
+  and would skipping weak jumps improve the whole account after AI costs? It is never promoted to trading automatically.
+
 The council below failed its backtests, so it **no longer trades**. `COUNCIL_TRADES=true` turns its old account back on.
 
 ## The council
@@ -38,9 +47,9 @@ Every decision is saved with its full transcript, and that includes passes. Afte
 (e.g. "good pass" or "missed winner"), so the **AGENTS** tab shows each agent's real hit rate over time.
 
 ### AI vs rules mode
-- Set `OPENROUTER_API_KEY` and each agent runs on **its own AI model**: Claude, GPT, Gemini, Grok, DeepSeek… (pick them per agent
+- Set `OPENROUTER_API_KEY` and `COUNCIL_AI=true` and each agent runs on **its own AI model**: Claude, GPT, Gemini, Grok, DeepSeek… (pick them per agent
   in `.env`). Using different models means real disagreement instead of one model agreeing with itself.
-- Without a key, every agent falls back to a built-in rule-based version, so the desk still runs end to end. If an AI call fails,
+- Otherwise every agent uses a built-in rule-based version, so the desk still runs end to end. If an AI call fails,
   that agent quietly falls back to its rules for that step.
 
 ## The app
@@ -130,7 +139,7 @@ about 26% allowing for the 9 finalists, and it makes only about 70-75 trades a y
 trades only. It doesn't, reliably: 2008-15 worse or level, 2016-26 a little better within the noise, 2024-26 level or worse. The model's stated
 win chances did not match what happened. A 2x ATR stop and a 3x ATR trailing stop both lowered the average result.
 As whole accounts from 2016 to September 2026: simple rule 20.0% a year (worst drop -35%), with a 2x ATR stop 17.5% (-36%), LightGBM 17.5% (-37%),
-SPY 15.1% (-34%). LightGBM minus the rule: -2.1 points a year, 95% range -7.1 to +3.0. The stock list has hindsight in it before 2024.
+SPY 15.1% (-34%). LightGBM minus the rule: -2.1 points a year on log returns (-2.5 on plain yearly returns), 95% range -7.1 to +3.0. The stock list has hindsight in it before 2024.
 
 Not covered by `run.mjs`: headlines, AI agents, market movers outside the list, the earnings rule, dividends and short-borrow fees.
 
@@ -144,7 +153,8 @@ MARKET_DATA=sim FORCE_MARKET_OPEN=true COUNCIL_EVERY=5 QUOTES_EVERY=3 npm start 
 ```
 server/
   index.js            HTTP API + live stream (SSE) + static app
-  lab/                the locked paper test: rule.js (rule and replay), index.js (price recorder, scoreboard)
+  lab/                the locked paper test: rule.js (rule and replay), index.js (price recorder, scoreboard),
+                      reader.js, reader-spec.js and sources.js (the news reader)
   engine.js           background loops: quotes, news, council rounds, position monitor
   scanner.js          the Scout's scans
   news.js             headline ingestion + scoring

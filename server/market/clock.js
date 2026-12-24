@@ -75,3 +75,8 @@ export function lastFinishedSession(ts = Date.now()) {
   const close = HALF_DAYS.has(date) ? 13 * 60 : 16 * 60;
   return isSession(date) && minutes >= close + 20 ? date : prevSession(date);
 }
+/** The moment the opening bell rings on `date`. */
+export function openTime(date) {
+  const t = Date.parse(`${date}T09:30:00-05:00`);
+  return nyParts(t).minutes === 570 ? t : t - 3600e3; // summer time
+}

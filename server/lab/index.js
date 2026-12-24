@@ -6,7 +6,8 @@ import { emit, logEvent } from '../bus.js';
 import { getSnapshot } from '../market/index.js';
 import { fetchDaily } from '../market/yahoo.js';
 import { nyParts, nextSession, lastFinishedSession, lastOpenedSession } from '../market/clock.js';
-import { RULE, ruleHash, labSymbols, alignBars, replay, curveStats } from './rule.js';
+import { readerTick, readerBoard, readsVersion, allReads, aiCostByDay } from './reader.js';
+import { RULE, rand, ruleHash, labSymbols, alignBars, replay, curveStats } from './rule.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS lab_bars (
@@ -113,6 +114,19 @@ function liveBar(symbol, today, lastClose) {
 const r4 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 1e4) / 1e4);
 const mean = (a) => (a.length ? a.reduce((p, q) => p + q, 0) / a.length : null);
 
+/** The rule with the news filter: same trades, minus jumps the AI called weak, minus what the AI cost. Simulated only. */
+function reader(f, now) {
+  const key = `${f.key}|${readsVersion()}`;
+  if (state.board?.key !== key) {
+    const weak = new Set(allReads().filter((r) => r.status === 'read' && r.label === 'weak').map((r) => `${r.symbol}|${r.date}`));
+    const cost = aiCostByDay(); const days = Object.keys(cost);
+    const fee = (i) => days.reduce((t, d) => t + (d > (i === f.start + 1 ? '' : f.dates[i - 1]) && d <= f.dates[i] ? cost[d] : 0), 0);
+    const out = replay({ X: f.X, dates: f.dates, start: f.start, nextSession, twins: false, skip: (s, d) => weak.has(`${s}|${d}`), fee });
+    state.board = { key, curve: out.main.curve };
+  }
+  return readerBoard({ log: f.out.log, rule: f.out.main.curve, filtered: state.board.curve, rand, now });
+}
+
 export function labView(now = Date.now()) {
   if (!on) return { enabled: false };
   const run = currentRun(now); const f = finished();
@@ -144,6 +158,7 @@ export function labView(now = Date.now()) {
     spy: finals.main.curve.at(-1) > finals.spy.curve.at(-1), qqq: finals.main.curve.at(-1) > finals.qqq.curve.at(-1),
     random: R.length ? (100 * beat) / R.length >= V.beatRandomPct : false,
   };
+  const labels = new Map(allReads().map((r) => [`${r.symbol}|${r.date}`, r.label || r.status]));
   const ready = done >= V.sessions && finals.trades.length >= V.trades;
   const tidy = (t) => ({ ...t, iIn: undefined, iOut: undefined, ret: r4(t.ret), spy: r4(t.spy) });
   return {
@@ -152,9 +167,10 @@ export function labView(now = Date.now()) {
     inSpy: r4(1 - out.plannedNames.length / RULE.slots),
     next: live ? null : { ...out.next, on: nextSession(last) },
     trades: out.trades.slice(0, 200).map(tidy),
-    log: out.log.slice(0, 200).map((g) => ({ symbol: g.symbol, date: g.date, over: r4(g.over), times: r4(g.times), result: g.result, ret: r4(g.ret), spy: r4(g.spy), finished: Boolean(g.finished) })),
+    log: out.log.slice(0, 200).map((g) => ({ symbol: g.symbol, date: g.date, over: r4(g.over), times: r4(g.times), result: g.result, news: labels.get(`${g.symbol}|${g.date}`) || null, ret: r4(g.ret), spy: r4(g.spy), finished: Boolean(g.finished) })),
     audit: { taken: audit((g) => g.result === 'taken'), skipped: audit((g) => g.result === 'volume' || g.result === 'full') },
     random: { n: R.length, beat },
+    reader: reader(f, now),
     verdict: { ready, passed: ready && Object.values(checks).every(Boolean), checks, trades: finals.trades.length },
   };
 }
@@ -175,6 +191,8 @@ export async function labTick(now = Date.now()) {
       emit('lab', {});
     }
     state.nextTry = now + 60e3;
+    const f = finished();
+    if (f) await readerTick(f.out.log, now).catch((e) => logEvent('error', `News reader: ${e.message}`));
   } catch (e) {
     state.fails++; state.error = e.message;
     state.nextTry = now + (state.fails < 8 ? 5 : 60) * 60e3;

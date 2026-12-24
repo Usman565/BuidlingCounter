@@ -72,11 +72,12 @@ export function scanDay(X, i, rule = RULE) {
 const same = (p, q) => { const k = Object.keys(p); return k.length === Object.keys(q).length && k.every((s) => Math.abs(p[s] - (q[s] ?? 9)) < 1e-9); };
 
 /** One paper account that moves to target(i) at the open of day i + 1. */
-function account(X, dates, start, target, monthEnd, rule) {
+function account(X, dates, start, target, monthEnd, rule, fee) {
   let cash = rule.startingCash; let sh = {}; let prev = null;
   const curve = [cash]; const flow = {}; // flow: money in and out per symbol, for each holding's profit
   let costs = 0;
   for (let i = start + 1; i < dates.length; i++) {
+    if (fee) cash -= fee(i);
     for (const s in sh) {
       sh[s] *= X[s].split[i];
       const d = sh[s] * X[s].div[i]; cash += d; flow[s] += d;
@@ -106,19 +107,20 @@ function account(X, dates, start, target, monthEnd, rule) {
   return { curve, shares: sh, flow, cash, costs };
 }
 
-const rand = (key) => { let h = 2166136261; for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+export const rand = (key) => { let h = 2166136261; for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 /**
  * Replay the whole test. dates[start] is the last close before the first possible trade.
+ * skip(symbol, date): leave out a signal; fee(i): dollars taken out on day i. Only the simulated news filter uses these.
  * done: number of finished sessions in dates (a live, unfinished session may follow as the last entry).
  */
-export function replay({ X, dates, start, done = dates.length, nextSession, rule = RULE, twins = true }) {
+export function replay({ X, dates, start, done = dates.length, nextSession, rule = RULE, twins = true, skip, fee }) {
   const list = rule.list.filter((s) => X[s]);
   const monthEnd = (i) => (dates[i + 1] ?? nextSession(dates[i])).slice(0, 7) !== dates[i].slice(0, 7);
   const until = {}; const held = []; const log = [];
   for (let i = start; i < done; i++) {
     const { signals, lowVolume } = scanDay(X, i, rule);
-    for (const g of signals) until[g.symbol] = i + rule.holdSessions;
+    for (const g of signals) if (!skip?.(g.symbol, dates[i])) until[g.symbol] = i + rule.holdSessions;
     const on = list.filter((s) => until[s] > i).sort((a, b) => until[b] - until[a]).slice(0, rule.slots);
     const before = new Set(held.at(-1) || []);
     for (const g of signals) log.push({ ...g, i, date: dates[i], result: before.has(g.symbol) && on.includes(g.symbol) ? 'extended' : on.includes(g.symbol) ? 'taken' : 'full' });
@@ -135,7 +137,7 @@ export function replay({ X, dates, start, done = dates.length, nextSession, rule
     for (const s in h) if (s !== 'SPY' && !t[s]) { const x = openT[s]; delete openT[s]; Object.assign(x, { iOut: i, outDate: dates[i], outPrice: X[s].o[i], pnl: flow[s] }); trades.push(x); }
     for (const s in t) if (s !== 'SPY' && !h[s]) openT[s] = { symbol: s, iIn: i, inDate: dates[i], inPrice: X[s].o[i] };
   };
-  const main = account(X, dates, start, plan, monthEnd, rule);
+  const main = account(X, dates, start, plan, monthEnd, rule, fee);
   account.onTrade = null;
   const gain = (s, a, b, atOpen) => (atOpen ? X[s].tro[b] : X[s].tr[b]) / X[s].tro[a] - 1;
   const last = dates.length - 1;

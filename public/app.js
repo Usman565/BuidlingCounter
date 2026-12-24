@@ -339,12 +339,70 @@ function auditCard(L) {
     <div class="note">Each jump is followed for ${L.rule.holdSessions} trading days, bought or not. If skipped ones keep doing better, the volume filter isn't helping.</div>`;
 }
 
+const NEWS = { strong: ['Strong news', 'up'], neutral: ['Neutral news', 'info'], weak: ['Weak news', 'down'], insufficient: ['Unclear news', ''], pending: ['Reading', 'accent'] };
+const WHY_NOT = { no_key: 'no AI key', capped: 'monthly limit reached', failed: 'the AI call failed', late: 'recorded after the next open' };
+const CATALYST = { earnings: 'Earnings', raised_outlook: 'Raised outlook', deal_or_contract: 'Deal or contract', merger_or_sale: 'Merger or sale', product_or_approval: 'Product or approval', legal_or_regulatory: 'Legal or regulatory', management: 'Management', analyst: 'Analyst opinion', sector_or_market: 'Sector or market move', speculation: 'Speculation', unknown: 'Unknown' };
+const FLAG = { selling_new_shares: 'Selling new shares', debt_or_cash_problem: 'Debt or cash problem', one_off_gain: 'One-off gain', not_binding: 'Not binding', accounting_concern: 'Accounting concern', mixed_results: 'Mixed results', rumor_only: 'Rumor only', old_news: 'Old news' };
+const newsPill = (n) => (NEWS[n] ? `<span class="pill ${NEWS[n][1]}">${NEWS[n][0]}</span>` : '');
+
+function readerCard(L) {
+  const R = L.reader;
+  const status = !R.key ? ['No AI key', 'accent'] : R.error ? ['Problem', 'down'] : R.spent + 0.1 > R.cap ? ['Limit reached', 'accent'] : ['Reading', 'up'];
+  return `<button class="card reader" data-action="lab-reader">
+    <div style="display:flex;gap:8px;align-items:center;justify-content:space-between"><div class="row-title">${plural(R.recorded, 'jump')} recorded</div><span class="pill ${status[1]}">${status[0]}</span></div>
+    <div class="muted" style="font-size:13px;margin-top:4px">${R.key ? 'After each jump, AI reads the company\'s filings and headlines and labels the reason. It never trades.' : 'Headlines and filings are being saved. Add an OpenRouter key on the server so AI can read them.'}</div>
+    <div class="progress num" style="--c:var(--accent)"><span>${R.judged} of ${R.needed}</span><div class="meter-bar"><i style="width:${Math.min(100, (R.judged / R.needed) * 100)}%"></i></div></div></button>`;
+}
+
+function showReader() {
+  const R = S.lab.reader; const T = R.tests;
+  const ask = (result, q, a) => { const ok = R.judged >= R.needed ? result : null; return `<div class="check ${ok == null ? '' : ok ? 'yes' : 'no'}" style="align-items:flex-start">${icon(ok == null ? 'clock' : ok ? 'check' : 'x', 'sm')}<div><div style="color:var(--text)">${q}</div><div class="faint" style="font-size:13px">${a}</div></div></div>`; }; // no ticks or crosses before the review
+  const table = (list, name) => `<div class="list">${list.map((g) => `<div class="row plain"><div class="row-main"><div class="row-title">${name(g.name)}</div><div class="row-sub num">${g.n} read, ${g.finished} finished</div></div><div class="row-end num"><div class="v ${tone(g.vsSpy)}">${g.vsSpy == null ? '—' : sPct(g.vsSpy * 100, 1)}</div><div class="s faint">vs SPY</div></div></div>`).join('')}</div>`;
+  const missed = Object.entries(R.missed).map(([k, n]) => `${n}: ${WHY_NOT[k]}`).join(', ');
+  openSheet('News reader', `
+    <div class="card card-pad"><div class="row-title">${R.judged >= R.needed ? 'Ready for its first review' : `First review at ${R.needed} finished jumps`}</div>
+      <div class="muted" style="font-size:13px;margin-top:2px">These questions were fixed before the first reading. Early answers mean little.</div>
+      <div class="checks" style="gap:14px">
+        ${ask(T.sorts.ok, 'Can it tell strong jumps from weak ones?', T.sorts.gap == null ? 'Needs finished strong and weak jumps' : `Strong minus weak: ${sPct(T.sorts.gap * 100, 1)}${T.sorts.range ? `, likely between ${sPct(T.sorts.range[0] * 100, 1)} and ${sPct(T.sorts.range[1] * 100, 1)}` : ', too few to give a range'}`)}
+        ${ask(T.beatsSpy.ok, 'Do its strong jumps beat SPY?', T.beatsSpy.value == null ? 'None finished yet' : `${sPct(T.beatsSpy.value * 100, 1)} on average over ${S.lab.rule.holdSessions} trading days`)}
+        ${ask(T.improves.ok, 'Would skipping weak news improve the account?', T.improves.ok == null ? 'Same as the rule so far' : `${usd(T.improves.filtered, 0)} after AI costs, against ${usd(T.improves.rule, 0)}. Worst drop ${sPct(T.improves.filteredDrop * 100, 1)}, against ${sPct(T.improves.ruleDrop * 100, 1)}`)}
+      </div></div>
+    <div class="section" style="margin-top:20px">${sectionHead('By label')}${table(R.labels, (n) => NEWS[n][0])}</div>
+    ${R.catalysts.length ? `<div class="section">${sectionHead('By reason')}${table(R.catalysts, (n) => CATALYST[n])}</div>` : ''}
+    <div class="section">${sectionHead('Running')}<div class="card"><div class="stats">
+      <div class="stat"><span>Recorded</span><span>${R.recorded}</span></div><div class="stat"><span>Read by AI</span><span>${R.read}</span></div>
+      <div class="stat"><span>Waiting</span><span>${R.waiting}</span></div><div class="stat"><span>Spent this month</span><span>${usd(R.spent)} of ${usd(R.cap, 0)}</span></div></div></div>
+      <div class="note">${missed ? `Not read: ${esc(missed)}. ` : ''}${R.error ? `Last problem: ${esc(R.error)}. ` : ''}Model ${esc(shortModel(R.model))}, spec ${esc(R.spec)}.</div></div>`);
+}
+
+async function showRead(symbol, date) {
+  const { read: r } = await api(`/api/lab/read?symbol=${encodeURIComponent(symbol)}&date=${date}`);
+  if (!r) return showQuote(symbol);
+  const a = r.reading; const words = { high: 'High', medium: 'Medium', low: 'Low', not_stated: 'Not stated', new: 'New', partly_new: 'Partly new', old: 'Old' };
+  const F = r.facts;
+  openSheet(`${badge(symbol)}<div style="min-width:0"><div>${esc(symbol)} ${newsPill(r.status === 'read' ? r.label : r.status)}</div><div class="faint" style="font-size:12px;font-weight:500">Jumped ${shortDay(date)}, beat SPY by ${num(r.market.over * 100, 1)}%</div></div>`, `
+    ${a ? `<div class="card card-pad"><div style="font-size:15px;line-height:1.5">${esc(a.reason)}</div>
+      ${a.label !== a.aiLabel ? '<div class="note" style="margin-left:0">The AI said strong, but its quotes were not found in the sources, so it was marked unclear.</div>' : ''}</div>
+      <div class="card" style="margin-top:12px"><div class="stats"><div class="stat"><span>Reason</span><span>${CATALYST[a.catalyst]}</span></div><div class="stat"><span>Size for company</span><span>${words[a.materiality]}</span></div>
+      <div class="stat"><span>Is it new?</span><span>${words[a.novelty]}</span></div><div class="stat"><span>Volume</span><span>${num(r.market.times, 1)}x</span></div></div></div>
+      ${a.flags.length ? `<div class="section" style="margin-top:20px">${sectionHead('Red flags')}<div class="signals">${a.flags.map((f) => `<span class="pill down">${FLAG[f]}</span>`).join('')}</div></div>` : ''}
+      <div class="section" style="margin-top:20px">${sectionHead('Evidence')}${a.evidence.length ? a.evidence.map((e) => `<div class="card card-pad quote"><div>“${esc(e.quote)}”</div><div class="faint">${e.found ? `Found word for word in source ${e.source}` : 'Not found in the source'}</div></div>`).join('') : '<div class="muted">No quotes given.</div>'}
+      ${a.uncertainty ? `<div class="note">${esc(a.uncertainty)}</div>` : ''}</div>`
+      : `<div class="card card-pad muted">${r.status === 'pending' ? 'Waiting for the AI to read it before the next open.' : `Not read by AI: ${WHY_NOT[r.status]}.`}</div>`}
+    ${F.earnings || F.insiders ? `<div class="section" style="margin-top:20px">${sectionHead('Hard facts')}<div class="card">
+      ${F.earnings ? `<div class="setting"><div class="setting-label">Latest earnings per share</div><div class="num">${num(F.earnings.actual)} vs ${num(F.earnings.estimate)} expected</div></div>` : ''}
+      ${F.insiders ? `<div class="setting"><div class="setting-label">Insider trades, 90 days</div><div class="num">${plural(F.insiders.buys, 'buy')}, ${plural(F.insiders.sells, 'sale')}</div></div>` : ''}</div></div>` : ''}
+    <div class="section">${sectionHead('Sources', `<span class="section-meta">${r.sources.length}</span>`)}${r.sources.length ? `<div class="list">${r.sources.map((x, i) => `<a class="row plain" href="${esc(/^https:/.test(x.link) ? x.link : '#')}" target="_blank" rel="noopener"><div class="row-main"><div class="setting-label">${i + 1}. ${esc(x.title)}</div><div class="row-sub">${esc(x.publisher)}, ${dateTime(x.publishedAt)}</div></div></a>`).join('')}</div>` : '<div class="muted">None saved.</div>'}</div>
+    <div class="note">Saved ${dateTime(r.recordedAt)}${r.analysedAt ? `, read ${dateTime(r.analysedAt)} by ${esc(shortModel(r.model))}` : ''}. This record can't be edited.</div>`,
+  `<button class="btn secondary block" data-action="quote" data-sym="${esc(symbol)}">View ${esc(symbol)}</button>`);
+}
+
 const JUMP = { taken: ['Bought', 'up'], extended: ['Held longer', 'info'], volume: ['Skipped', ''], full: ['Skipped', ''] };
 function jumpItem(g) {
   const [label, c] = JUMP[g.result];
   const why = g.result === 'full' ? 'all 10 slots were full' : `volume ${num(g.times, 1)}x normal`;
-  return `<button class="row" data-action="quote" data-sym="${esc(g.symbol)}">${badge(g.symbol)}
-    <div class="row-main"><div class="row-title">${esc(g.symbol)} <span class="pill ${c}">${label}</span></div><div class="row-sub num wrap">${shortDay(g.date)}, beat SPY by ${num(g.over * 100, 1)}%<br>${cap(why)}</div></div>
+  return `<button class="row" data-action="lab-read" data-sym="${esc(g.symbol)}" data-date="${esc(g.date)}">${badge(g.symbol)}
+    <div class="row-main"><div class="row-title">${esc(g.symbol)} <span class="pill ${c}">${label}</span>${newsPill(g.news)}</div><div class="row-sub num wrap">${shortDay(g.date)}, beat SPY by ${num(g.over * 100, 1)}%<br>${cap(why)}</div></div>
     <div class="row-end num">${g.ret == null ? '<div class="s faint">Next open</div>' : `<div class="v ${tone(g.ret - g.spy)}">${sPct((g.ret - g.spy) * 100, 1)}</div><div class="s faint">${g.finished ? 'vs SPY' : 'so far'}</div>`}</div></button>`;
 }
 const labTrade = (t) => `<button class="row" data-action="quote" data-sym="${esc(t.symbol)}">${badge(t.symbol, t.pnl >= 0 ? 'long' : 'short')}
@@ -420,6 +478,8 @@ const VIEWS = {
         ${auditCard(L)}
         ${L.log.length ? `<div class="list" style="margin-top:12px">${L.log.slice(0, 5).map(jumpItem).join('')}</div>` : ''}
       </div>
+
+      <div class="section">${sectionHead('News reader', '<span class="section-meta">Record only</span>')}${readerCard(L)}</div>
 
       ${L.trades.length ? `<div class="section">${sectionHead('Finished trades', '<button class="section-link" data-action="lab-trades">See all</button>')}<div class="list">${L.trades.slice(0, 4).map(labTrade).join('')}</div></div>` : ''}
       <div class="section">${ruleCard(L)}</div>
@@ -516,7 +576,7 @@ const VIEWS = {
           <label class="toggle"><input type="checkbox" data-action="pause" ${paused ? '' : 'checked'}><span></span></label>
         </div>`}
         <div class="setting">
-          <div><div class="setting-label">AI models</div><div class="setting-help">${st.llm.enabled ? `${st.llm.calls} calls · ${st.llm.failures} fell back to rules` : 'Add OPENROUTER_API_KEY on the server to give each agent its own model'}</div></div>
+          <div><div class="setting-label">Council AI</div><div class="setting-help">${st.llm.enabled ? `${st.llm.calls} calls · ${st.llm.failures} fell back to rules` : 'The council uses fixed rules. The OpenRouter key is kept for the news reader.'}</div></div>
           <span class="pill ${st.llm.enabled ? 'up' : 'accent'}">${st.llm.enabled ? 'Connected' : 'Rules mode'}</span>
         </div>
         <div class="setting">
@@ -935,6 +995,8 @@ document.addEventListener('click', async (e) => {
   if (a === 'tab') return switchTab(el.dataset.tab);
   if (a === 'close-sheet') return closeSheet();
   if (a === 'history') return showHistory();
+  if (a === 'lab-reader') return showReader();
+  if (a === 'lab-read') return showRead(el.dataset.sym, el.dataset.date);
   if (a === 'lab-log') return openSheet('Taken and skipped', `<div class="list">${S.lab.log.map(jumpItem).join('')}</div>`);
   if (a === 'lab-trades') return openSheet('Finished trades', `<div class="list">${S.lab.trades.map(labTrade).join('')}</div>`);
   if (a === 'seg') { S.ui[el.dataset.key] = el.dataset.v; return render(); }

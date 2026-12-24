@@ -10,6 +10,16 @@ export const CIKS = {
   AAPL: 320193, MSFT: 789019, NVDA: 1045810, AMZN: 1018724, GOOGL: 1652044, META: 1326801, TSLA: 1318605,
   AMD: 2488, AVGO: 1730168, NFLX: 1065280, PLTR: 1321655, COIN: 1679788, JPM: 19617, XOM: 2115436, LLY: 59478,
   UNH: 731766, BA: 12927, DIS: 1744489, INTC: 50863, MU: 723125, SMCI: 1375365, SOFI: 1818874, HOOD: 1783879,
+  // The rest of the paper test's list, each checked against the SEC's own ticker field in December 2026
+  ABBV: 1551152, ABT: 1800, ACN: 1467373, ADBE: 796343, AIG: 5272, AMGN: 318154, AMT: 1053507, AXP: 4962, BAC: 70858, BKNG:
+  1075531, BLK: 2012383, BMY: 14272, 'BRK-B': 1067983, C: 831001, CAT: 18230, CHTR: 1091667, CL: 21665, CMCSA: 1166691, COF:
+  927628, COP: 1163165, COST: 909832, CRM: 1108524, CSCO: 858877, CVS: 64803, CVX: 93410, DE: 315189, DHR: 313616, DOW: 1751788,
+  DUK: 1326160, EMR: 32604, EXC: 1109357, F: 37996, FDX: 1048911, GD: 40533, GE: 40545, GILD: 882095, GM: 1467858, GS: 886982,
+  HD: 354950, HON: 773840, IBM: 51143, JNJ: 200406, KHC: 1637459, KO: 21344, LIN: 1707925, LMT: 936468, LOW: 60667, MA: 1141391,
+  MCD: 63908, MDLZ: 1103982, MDT: 1613103, MET: 1099219, MMM: 66740, MO: 764180, MRK: 310158, MS: 895421, NEE: 753308, NKE:
+  320187, ORCL: 1341439, PEP: 77476, PFE: 78003, PG: 80424, PM: 1413329, PYPL: 1633917, QCOM: 804328, RTX: 101829, SBUX: 829224,
+  SCHW: 316709, SO: 92122, SPG: 1063761, T: 732717, TGT: 27419, TMO: 97745, TMUS: 1283699, TXN: 97476, UNP: 100885, UPS:
+  1090727, USB: 36104, V: 1403161, VZ: 732712, WFC: 72971, WMT: 104169,
 };
 
 // 8-K item -> [plain-English label, sentiment, impact]
@@ -54,7 +64,7 @@ export function scoreFiling(form, items = '') {
 }
 
 /** Turn EDGAR's column-shaped "recent" table into scored news rows. */
-export function parseFilings(symbol, cik, sub, sinceTs) {
+export function parseFilings(symbol, cik, sub, sinceTs) { // newest first
   const r = sub?.filings?.recent;
   const out = [];
   for (let i = 0; i < (r?.form?.length || 0); i++) {
@@ -125,4 +135,26 @@ export async function fetchFilings(symbols, sinceTs) {
   status.failed = failed;
   if (status.covered) status.lastOk = Date.now();
   return out;
+}
+
+/** 8-K filings between two moments, newest first. */
+export async function recentFilings(symbol, since, now) {
+  const cik = await cikFor(symbol);
+  if (!cik) return [];
+  const sub = await getJSON(`https://data.sec.gov/submissions/CIK${String(cik).padStart(10, '0')}.json`);
+  return parseFilings(symbol, cik, sub, since).filter((f) => f.publishedAt <= now && f.title.includes(' 8-K'));
+}
+
+const toText = (html) => html.replace(/<(script|style|ix:header)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')
+  .replace(/&#(x?)([0-9a-f]+);/gi, (_, h, n) => String.fromCodePoint(parseInt(n, h ? 16 : 10) || 32)).replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** The press release attached to a filing (exhibit 99), or the filing itself when there is none. */
+export async function filingText(f) {
+  const dir = f.link.slice(0, f.link.lastIndexOf('/') + 1);
+  const files = (await getJSON(`${dir}index.json`)).directory.item.map((x) => x.name).filter((n) => /\.html?$/i.test(n));
+  const pick = files.find((n) => /ex[-_x]?(hibit)?[-_]?99[-_.d]?0?1/i.test(n)) || files.find((n) => /ex[-_x]?(hibit)?[-_]?99|press|release/i.test(n)) || f.link.slice(dir.length);
+  if (!pick) return '';
+  const res = await fetch(dir + pick, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(20e3) });
+  if (!res.ok) throw new Error(`SEC HTTP ${res.status}`);
+  return toText(await res.text());
 }

@@ -89,6 +89,23 @@ export async function fetchCompanyNews(companies, sinceTs) {
   return mergeNews(out, sinceTs);
 }
 
+// ---- For the news reader ----
+export async function rawCompanyNews(symbol, since, now) {
+  const items = await get(`company-news?symbol=${encodeURIComponent(symbol)}&from=${day(since)}&to=${day(now)}`);
+  return items.map((n) => ({ title: n.headline, publisher: n.source, link: n.url, publishedAt: n.datetime * 1000, text: n.summary || '' }));
+}
+export async function latestEarnings(symbol) {
+  const e = (await get(`stock/earnings?symbol=${encodeURIComponent(symbol)}`)).find((x) => x.actual != null && x.estimate != null);
+  return e ? { actual: e.actual, estimate: Math.round(e.estimate * 100) / 100, surprisePct: e.surprisePercent, year: e.year, quarter: e.quarter } : null;
+}
+/** Open-market buys (code P) and sales (code S) by insiders, filed in the last 90 days. */
+export async function insiderTrades(symbol, now) {
+  const { data = [] } = await get(`stock/insider-transactions?symbol=${encodeURIComponent(symbol)}&from=${day(now - 90 * 864e5)}&to=${day(now)}`);
+  const of = (c) => data.filter((x) => x.transactionCode === c && !x.isDerivative);
+  const worth = (l) => Math.round(l.reduce((t, x) => t + Math.abs(x.change) * (x.transactionPrice || 0), 0));
+  return { buys: of('P').length, buyValue: worth(of('P')), sells: of('S').length, sellValue: worth(of('S')) };
+}
+
 // ---- Earnings calendar ----
 let earnings = new Map(); // symbol -> next unreported { date, hour }
 let triedAt = 0;

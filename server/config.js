@@ -33,6 +33,8 @@ export const config = {
   maxOpenPositions: num('MAX_OPEN_POSITIONS', 8),
   maxDailyLossPct: num('MAX_DAILY_LOSS_PCT', 3),
   minConfidence: num('MIN_CONFIDENCE', 65),
+  // The OpenRouter key pays for the news reader. The council uses it too only with COUNCIL_AI=true, outside the reader's $5 cap.
+  councilAI: bool('COUNCIL_AI', 'false'),
   // The council failed its backtests, so it gives opinions only. Set COUNCIL_TRADES=true to let it trade its old account again.
   councilTrades: bool('COUNCIL_TRADES', 'false'),
   allowShorts: bool('ALLOW_SHORTS', 'true'),

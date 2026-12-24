@@ -5,7 +5,7 @@ const URL = 'https://openrouter.ai/api/v1/chat/completions';
 const stats = { calls: 0, failures: 0, promptTokens: 0, completionTokens: 0, lastError: null };
 
 export function llmAvailable() {
-  return Boolean(config.openrouterKey) && process.env.LLM_DISABLED !== 'true';
+  return config.councilAI && Boolean(config.openrouterKey) && process.env.LLM_DISABLED !== 'true';
 }
 export function llmStats() {
   return { enabled: llmAvailable(), ...stats };
@@ -22,7 +22,7 @@ function extractJSON(text) {
 
 /** Ask a model for a JSON object. Throws on failure (callers fall back to rules). */
 export async function chatJSON({ model, system, user, maxTokens = 700, temperature = 0.4 }) {
-  if (!llmAvailable()) throw new Error('LLM disabled (no OPENROUTER_API_KEY)');
+  if (!llmAvailable()) throw new Error('LLM disabled (needs OPENROUTER_API_KEY and COUNCIL_AI=true)');
   let lastErr;
   for (let attempt = 0; attempt < 2; attempt++) {
     stats.calls++;
