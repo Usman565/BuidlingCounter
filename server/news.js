@@ -1,8 +1,9 @@
 // News desk: pulls headlines for the universe, stores them, and has the News Analyst score them.
 import { db } from './db.js';
 import { config } from './config.js';
-import { provider, universe } from './market/index.js';
+import { provider, universe, getSnapshot } from './market/index.js';
 import { analyzeHeadlines } from './agents/newsAnalyst.js';
+import { finnhubOn, fetchCompanyNews } from './market/finnhub.js';
 import { fetchFilings } from './market/sec.js';
 import { emit, logEvent } from './bus.js';
 
@@ -24,6 +25,7 @@ export function latestNews(limit = 60, symbol = null) {
   return db.prepare('SELECT * FROM news ORDER BY published_at DESC LIMIT ?').all(limit).map(rowToNews);
 }
 
+let lastExtra = 0;
 let lastFilings = 0;
 /** Store new SEC filings. They arrive pre-scored from their item codes. */
 async function pollFilings(symbols) {
@@ -67,6 +69,15 @@ export async function pollNews(heldSymbols = []) {
         if (r.changes) fresh++;
       }
     });
+  }
+
+  if (finnhubOn() && Date.now() - lastExtra > 170e3) {
+    lastExtra = Date.now();
+    const companies = [...new Set([...heldSymbols, ...universe()])].map((symbol) => ({ symbol, name: getSnapshot(symbol)?.name }));
+    for (const n of await fetchCompanyNews(companies, Date.now() - MAX_AGE)) {
+      const r = insert.run(n.id, n.title, n.publisher, n.link || '', n.publishedAt, JSON.stringify(n.tickers), Date.now());
+      if (r.changes) fresh++;
+    }
   }
 
   const filings = await pollFilings([...new Set([...heldSymbols, ...universe()])]);

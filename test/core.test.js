@@ -4,6 +4,7 @@ import { rsi, sma, atr, vwap } from '../server/indicators.js';
 import { marketStatus } from '../server/market/clock.js';
 import { ruleScore } from '../server/agents/newsAnalyst.js';
 import { scoreFiling, parseFilings } from '../server/market/sec.js';
+import { earningsTiming, indexEarnings, mergeNews } from '../server/market/finnhub.js';
 import { sanitizePlan } from '../server/agents/technical.js';
 
 test('indicators', () => {
@@ -51,4 +52,28 @@ test('SEC filings', () => {
   assert.equal(f.length, 1);
   assert.equal(f[0].id, 'sec-1-26-3');
   assert.ok(f[0].link.endsWith('/7/1263/a.htm'));
+});
+
+test('Finnhub earnings timing', () => {
+  const fri = Date.UTC(2027, 0, 22, 17); // Friday noon ET
+  assert.equal(earningsTiming({ date: '2027-01-25', hour: 'bmo' }, fri).sessions, 1); // Monday is the next session
+  assert.equal(earningsTiming({ date: '2027-01-26', hour: 'amc' }, fri).sessions, 2);
+  assert.equal(earningsTiming({ date: '2027-01-22', hour: 'bmo' }, fri), null); // already out
+  assert.equal(earningsTiming({ date: '2027-01-22', hour: 'amc' }, fri).sessions, 0);
+  assert.equal(earningsTiming({ date: '2027-01-21', hour: '' }, fri), null);
+  const m = indexEarnings([
+    { symbol: 'X', date: '2027-04-01', epsActual: null }, { symbol: 'X', date: '2027-01-10', epsActual: null },
+    { symbol: 'Y', date: '2027-01-10', epsActual: 1.2 },
+  ]);
+  assert.equal(m.get('X').date, '2027-01-10');
+  assert.equal(m.has('Y'), false);
+});
+
+test('Finnhub news merge', () => {
+  const n = (id, source, headline) => ({ id, source, headline, datetime: 2000, url: 'u', summary: '' });
+  const rows = mergeNews([
+    { symbol: 'NVDA', name: 'NVIDIA Corporation', items: [n(1, 'Benzinga', 'NVDA and AMD rally'), n(2, 'Yahoo', 'NVDA up'), n(3, 'CNBC', 'Oil slips')] },
+    { symbol: 'AMD', name: 'Advanced Micro Devices, Inc.', items: [n(1, 'Benzinga', 'NVDA and AMD rally'), n(4, 'CNBC', 'Advanced robots')] },
+  ], 0);
+  assert.deepEqual(rows.map((r) => [r.id, r.tickers]), [['fh-1', ['NVDA', 'AMD']]]);
 });

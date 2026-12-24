@@ -96,7 +96,7 @@ export const newsTick = guard('news', async () => {
     const sym = (n.tickers || []).find((t) => !holding.has(t) && !INDEXES.has(t) && /^[A-Z]{1,5}$/.test(t));
     if (!sym || recentlyReviewed(sym, 30)) continue;
     try {
-      if (!getSnapshot(sym)) await refreshSymbol(sym);
+      if (!getSnapshot(sym) || getSnapshot(sym).priceOnly) await refreshSymbol(sym);
     } catch {
       continue;
     }

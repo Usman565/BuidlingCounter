@@ -40,6 +40,7 @@ export const config = {
     'SPY,QQQ,AAPL,MSFT,NVDA,AMZN,GOOGL,META,TSLA,AMD,AVGO,NFLX,PLTR,COIN,JPM,XOM,LLY,UNH,BA,DIS,INTC,MU,SMCI,SOFI,HOOD',
   ),
   useScreener: bool('USE_SCREENER', 'true'),
+  finnhubKey: env('FINNHUB_API_KEY', ''),
   secContact: env('SEC_CONTACT', ''),
   marketData: env('MARKET_DATA', 'yahoo'), // 'yahoo' | 'sim'
 

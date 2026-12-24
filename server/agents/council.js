@@ -4,6 +4,7 @@ import { emit, logEvent } from '../bus.js';
 import { getSnapshot, refreshSymbol } from '../market/index.js';
 import { recentNewsFor } from '../news.js';
 import { submitEntry, closePosition, positionView } from '../broker.js';
+import { nextEarnings, describeEarnings } from '../market/finnhub.js';
 import { describeSnapshot, describeNews, marketRegime } from './context.js';
 import { technicalView, sanitizePlan } from './technical.js';
 import { bullCase, bearCase } from './debaters.js';
@@ -59,7 +60,7 @@ export async function convene(cand, trigger = 'scan') {
 
   try {
     let snap = getSnapshot(symbol);
-    if (!snap || Date.now() - snap.updatedAt > 120e3) snap = await refreshSymbol(symbol);
+    if (!snap || snap.priceOnly || Date.now() - snap.updatedAt > 120e3) snap = await refreshSymbol(symbol);
     const regime = marketRegime();
     const prelimDir = cand.bias === 'short' ? -1 : 1;
 
@@ -76,8 +77,9 @@ export async function convene(cand, trigger = 'scan') {
     const nv = newsView(symbol, prelimDir);
     addMessage(decisionId, 'news', { stance: nv.stance, text: nv.text, model: modelFor('news') || 'rules', data: { tone: nv.tone } });
 
+    const earnings = nextEarnings(symbol);
     const brief =
-      `MARKET: ${regime.text}\n\nSTOCK:\n${describeSnapshot(snap)}\n\nHEADLINES (24h):\n${describeNews(nv.news)}`;
+      `MARKET: ${regime.text}\n\nSTOCK:\n${describeSnapshot(snap)}\n${earnings ? `EVENT: ${symbol} ${describeEarnings(earnings)}\n` : ''}\nHEADLINES (24h):\n${describeNews(nv.news)}`;
 
     // 3. TECHNICIAN
     const tech = await technicalView({ snap, cand, brief });

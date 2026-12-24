@@ -55,7 +55,7 @@ docker build -t council . && docker run -d -p 8080:8080 -v council-data:/data --
 ### Deploy on Railway (recommended)
 `railway.json` is included, so Railway builds and runs it with no extra configuration.
 1. railway.app → **New Project → Deploy from GitHub repo** → pick this repo.
-2. Service → **Variables**: add `APP_TOKEN` (your passcode). Optional: `OPENROUTER_API_KEY`.
+2. Service → **Variables**: add `APP_TOKEN` (your passcode). Optional: `OPENROUTER_API_KEY`, `FINNHUB_API_KEY`.
 3. Service → right-click/⋯ → **Attach volume**, mount path `/data` (keeps your account and history across redeploys).
 4. Service → **Settings → Networking → Generate Domain**. That's your app's address.
 
@@ -67,6 +67,8 @@ It opens full-screen like a native app.
 
 ## How trading works
 - Market data and news come from Yahoo Finance (free, no key).
+- With a free Finnhub key (`FINNHUB_API_KEY`): no new trades the session before an earnings report, half size if one is due within
+  10 days (or if the calendar can't be loaded), backup prices if Yahoo fails, and extra headlines (Benzinga, CNBC, Seeking Alpha).
 - Official company filings come from the SEC (free), checked about every 4 minutes. They are scored from the filing's item codes, not its
   text: clear negatives (bankruptcy, delisting, unreliable financials) are bearish; earnings, deals and executive changes are
   neutral, so the council only acts if price moves. Set `SEC_CONTACT` (an email) to also cover movers and custom tickers.

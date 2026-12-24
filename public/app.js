@@ -436,6 +436,10 @@ const VIEWS = {
           <span class="pill ${st.llm.enabled ? 'up' : 'accent'}">${st.llm.enabled ? 'Connected' : 'Rules mode'}</span>
         </div>
         <div class="setting">
+          <div><div class="setting-label">Finnhub</div><div class="setting-help">${!st.finnhub?.enabled ? 'Add FINNHUB_API_KEY on the server for the earnings calendar and backup prices' : st.finnhub.lastError ? esc(st.finnhub.lastError) : st.finnhub.earningsAt ? `Earnings calendar updated ${ago(st.finnhub.earningsAt)}` : 'Earnings calendar not loaded yet, so new trades are half size'}</div></div>
+          <span class="pill ${st.finnhub?.lastOk && !st.finnhub.lastError ? 'up' : 'accent'}">${st.finnhub?.lastOk ? (st.finnhub.lastError ? 'Problem' : 'Connected') : 'Not connected'}</span>
+        </div>
+        <div class="setting">
           <div><div class="setting-label">SEC filings</div><div class="setting-help">${st.sec?.lastOk ? `${st.sec.covered} companies · checked ${ago(st.sec.lastOk)}` : st.sec?.lastError ? esc(st.sec.lastError) : 'Waiting for the first check'}</div></div>
           <span class="pill ${st.sec?.lastOk && !st.sec.failed ? 'up' : 'accent'}">${st.sec?.lastOk ? (st.sec.failed ? 'Partial' : 'Connected') : 'Not connected'}</span>
         </div>

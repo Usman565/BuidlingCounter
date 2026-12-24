@@ -1,6 +1,7 @@
 import { config } from '../config.js';
 import * as yahoo from './yahoo.js';
 import * as sim from './sim.js';
+import { finnhubOn, fetchQuote, refreshEarnings } from './finnhub.js';
 import { marketStatus } from './clock.js';
 import { sma, rsi, atr, vwap, macd, round } from '../indicators.js';
 
@@ -130,11 +131,30 @@ export function universe() {
   return [...set];
 }
 
+/** Yahoo failed: keep the price alive from Finnhub. Indicators stay old, so priceOnly blocks new trades on it. */
+async function backupPrice(symbol) {
+  const old = snapshots.get(symbol);
+  if (!old || !finnhubOn()) throw new Error(`no backup price for ${symbol}`);
+  const q = await fetchQuote(symbol);
+  if (marketStatus().isOpen && Date.now() - q.at > 5 * 60e3) throw new Error(`backup price for ${symbol} is stale`);
+  const prevClose = q.prevClose || old.prevClose;
+  const snap = {
+    ...old, price: round(q.price), prevClose: round(prevClose), change: round(q.price - prevClose),
+    changePct: round(((q.price - prevClose) / prevClose) * 100), priceOnly: true, updatedAt: Date.now(),
+  };
+  snapshots.set(symbol, snap);
+  return snap;
+}
+
 export async function refreshAll(extra = []) {
+  refreshEarnings().catch(() => {});
   await refreshMovers();
-  const syms = [...new Set([...universe(), ...extra])];
+  // Held names first, so they get the backup prices if the budget runs short
+  const syms = [...new Set([...extra, ...universe()])];
   const results = await pool(syms, 4, refreshSymbol);
-  const errors = results.filter((r) => r?.error).length;
+  const failed = syms.filter((_, i) => results[i]?.error);
+  const backups = await pool(failed, 4, backupPrice);
+  const errors = backups.filter((r) => r?.error).length;
   return { count: syms.length, errors };
 }
 
@@ -152,5 +172,13 @@ export function getMovers() {
 export async function livePrice(symbol, maxAgeMs = 60e3) {
   const s = snapshots.get(symbol);
   if (s && Date.now() - s.updatedAt < maxAgeMs) return s.price;
-  return (await refreshSymbol(symbol)).price;
+  try {
+    return (await refreshSymbol(symbol)).price;
+  } catch (e) {
+    try {
+      return (await backupPrice(symbol)).price;
+    } catch {
+      throw e;
+    }
+  }
 }

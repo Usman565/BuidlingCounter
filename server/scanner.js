@@ -70,6 +70,7 @@ export const SCAN_LIST = SCANS.map(({ id, label, bias }) => ({ id, label, bias }
 export function runScans() {
   const out = [];
   for (const s of allSnapshots()) {
+    if (s.priceOnly) continue; // indicators are out of date
     if (['SPY', 'QQQ', 'IWM', 'DIA'].includes(s.symbol)) continue; // index ETFs are context only
     const hits = [];
     let score = 0;

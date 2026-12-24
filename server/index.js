@@ -14,6 +14,7 @@ import { rosterView } from './agents/roster.js';
 import { riskLimits } from './agents/risk.js';
 import { convene, councilBusy } from './agents/council.js';
 import { llmStats } from './llm.js';
+import { finnhubStatus } from './market/finnhub.js';
 import { secStatus } from './market/sec.js';
 import { agentScoreboard, tradeStats } from './monitor.js';
 import { startEngine, engineState, setPaused, councilTick, lastScan } from './engine.js';
@@ -58,6 +59,7 @@ const routes = {
     limits: riskLimits(),
     llm: llmStats(),
     sec: secStatus(),
+    finnhub: finnhubStatus(),
     stats: tradeStats(),
     watchlist: config.watchlist,
   }),

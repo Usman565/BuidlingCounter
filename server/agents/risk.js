@@ -3,6 +3,7 @@ import { chatJSON } from '../llm.js';
 import { modelFor } from './roster.js';
 import { config } from '../config.js';
 import { getSetting } from '../db.js';
+import { nextEarnings, describeEarnings, earningsUnknown } from '../market/finnhub.js';
 import { getAccount, pendingOrders } from '../broker.js';
 
 export function riskLimits() {
@@ -39,10 +40,17 @@ export function hardRisk(symbol, plan) {
   if (slots >= L.maxOpenPositions) vetoes.push(`Max open positions (${L.maxOpenPositions}) reached`);
   if (acct.dayPnlPct <= -L.maxDailyLossPct) vetoes.push(`Daily loss limit hit (${acct.dayPnlPct}% today)`);
 
+  // Earnings can jump straight past a stop. No new trades right before a report, and half size
+  // when one falls inside the holding period (positions run up to 10 days).
+  const earnings = nextEarnings(symbol);
+  if (earnings && earnings.sessions <= 1) vetoes.push(`${symbol} ${describeEarnings(earnings)}`);
+  const unknown = earningsUnknown();
+  const earningsCut = unknown || Boolean(earnings && earnings.sessions > 1 && earnings.days <= 10);
+
   const perShareRisk = Math.abs(plan.entry - plan.stop);
-  const riskDollars = (acct.equity * L.riskPerTradePct) / 100;
+  const riskDollars = ((acct.equity * L.riskPerTradePct) / 100) * (earningsCut ? 0.5 : 1);
   let qty = perShareRisk > 0 ? Math.floor(riskDollars / perShareRisk) : 0;
-  const capByPosition = Math.floor((acct.equity * L.maxPositionPct) / 100 / plan.entry);
+  const capByPosition = Math.floor(((acct.equity * L.maxPositionPct) / 100 / plan.entry) * (earningsCut ? 0.5 : 1));
   const capByBP = Math.floor(acct.buyingPower / plan.entry);
   const capped = qty > Math.min(capByPosition, capByBP);
   qty = Math.max(0, Math.min(qty, capByPosition, capByBP));
@@ -58,6 +66,7 @@ export function hardRisk(symbol, plan) {
     riskPct: Math.round(((qty * perShareRisk) / acct.equity) * 1000) / 10,
     notional: Math.round(qty * plan.entry),
     capped,
+    earningsNote: !earningsCut ? '' : unknown ? 'Half size: the earnings calendar is unavailable. ' : `Half size: ${symbol} ${describeEarnings(earnings)}. `,
     limits: L,
     equity: acct.equity,
     openCount: acct.positions.length,
@@ -67,7 +76,7 @@ export function hardRisk(symbol, plan) {
 
 export async function riskReview({ symbol, plan, brief, bull, bear }) {
   const hard = hardRisk(symbol, plan);
-  const base = `Size ${hard.qty} sh (~$${hard.notional.toLocaleString()}), risking $${hard.riskDollars} = ${hard.riskPct}% of equity` +
+  const base = `${hard.earningsNote}Size ${hard.qty} sh (~$${hard.notional.toLocaleString()}), risking $${hard.riskDollars} = ${hard.riskPct}% of equity` +
     `${hard.capped ? ' (capped by position/buying-power limit)' : ''}. Open positions: ${hard.openCount}/${hard.limits.maxOpenPositions}.`;
   if (!hard.approved) return { ...hard, sizeMult: 0, text: `VETO: ${hard.vetoes.join('; ')}.`, model: 'rules' };
 
@@ -100,7 +109,7 @@ export async function riskReview({ symbol, plan, brief, bull, bear }) {
         riskDollars: Math.round(qty * perShare),
         riskPct: Math.round(((qty * perShare) / hard.equity) * 1000) / 10,
         notional: Math.round(qty * plan.entry),
-        text: `${sizeMult < 1 ? `Reduced to ${Math.round(sizeMult * 100)}% size. ` : ''}${note} → ${qty} sh, risking $${Math.round(qty * perShare)}.`,
+        text: `${hard.earningsNote}${sizeMult < 1 ? `Reduced to ${Math.round(sizeMult * 100)}% size. ` : ''}${note} → ${qty} sh, risking $${Math.round(qty * perShare)}.`,
         model: used,
       };
     } catch {
@@ -119,6 +128,7 @@ export async function riskReview({ symbol, plan, brief, bull, bear }) {
     notional: Math.round(qty * plan.entry),
     riskPct: Math.round(((qty * perShare) / hard.equity) * 1000) / 10,
     text:
+      hard.earningsNote +
       (sizeMult < 1 ? 'Bear case is stronger — half size. ' : '') +
       `Size ${qty} sh (~$${Math.round(qty * plan.entry).toLocaleString()}), risking $${Math.round(qty * perShare)} = ` +
       `${Math.round(((qty * perShare) / hard.equity) * 1000) / 10}% of equity${hard.capped ? ' (capped by position/buying-power limit)' : ''}. ` +
