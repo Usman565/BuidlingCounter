@@ -88,7 +88,11 @@ node backtest/run.mjs sp100 1d        # daily, about 9 years (decide after the c
 node backtest/run.mjs watchlist 1h 10 # the app's list, 10 bps slippage a side
 ```
 **Result, December 2026: the rules show no measurable edge over random entries, and the account trailed SPY in every main run.**
-Not covered: headlines, AI agents, market movers outside the list, the earnings rule, dividends and short-borrow fees.
+`backtest/slow.mjs` tests slower, published strategies (trend, dual and sector momentum, volatility control, strongest stocks).
+**None passed the bar set in advance** (beat SPY, or within 2 points a year with a third less drawdown, in both 2007-13 and 2014-now,
+across nudged settings). Most cut losses in 2008 and lagged SPY badly afterwards.
+
+Not covered by `run.mjs`: headlines, AI agents, market movers outside the list, the earnings rule, dividends and short-borrow fees.
 
 ## Testing
 ```bash
