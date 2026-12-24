@@ -92,6 +92,15 @@ node backtest/run.mjs watchlist 1h 10 # the app's list, 10 bps slippage a side
 **None passed the bar set in advance** (beat SPY, or within 2 points a year with a third less drawdown, in both 2007-13 and 2014-now,
 across nudged settings). Most cut losses in 2008 and lagged SPY badly afterwards.
 
+`backtest/hunt.mjs` searches 250 versions of 13 ideas on 2005-2015, then gives one pick per idea a single exam on 2016-now
+(`STRESS=1` adds stress tests). Two passed, both unproven leads rather than proven edges:
+- **Drift after big up days** (+4% vs SPY on 2.5x volume, hold 20 days, SPY in unused slots): 18.8%/yr vs 14.2% for SPY since 2016.
+  Flattered before 2024 by a hindsight stock list; against simply owning that list the edge is small (t about 1), and dropping its
+  best 6 stocks erases it.
+- **SPY plus borrowed QQQ on sharp dips**: 18.8%/yr vs 14.2%, but it needs borrowing and the edge has shrunk (t = 1.0 since 2016).
+
+The exam period has now been used, so further tuning on it proves nothing. The next fair test is live paper trading.
+
 Not covered by `run.mjs`: headlines, AI agents, market movers outside the list, the earnings rule, dividends and short-borrow fees.
 
 ## Testing
