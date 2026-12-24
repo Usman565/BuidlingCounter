@@ -101,6 +101,11 @@ across nudged settings). Most cut losses in 2008 and lagged SPY badly afterwards
 
 The exam period has now been used, so further tuning on it proves nothing. The next fair test is live paper trading.
 
+`backtest/explode.mjs` and `explode-test.mjs` test explosive stocks across 4,787 companies, using the headlines out before each open
+(`wide-download.mjs`, then `explode-news.mjs`, then `explode-test.mjs exam`). Buying after a jump loses on average, and the bigger the
+jump the worse. Raised outlooks did best and vague or missing news worst, but **both rules built on that failed the Jul-Dec 2026 exam**.
+Companies that have since delisted are missing. News was sorted by keywords, not read by AI.
+
 Not covered by `run.mjs`: headlines, AI agents, market movers outside the list, the earnings rule, dividends and short-borrow fees.
 
 ## Testing

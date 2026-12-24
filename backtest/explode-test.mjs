@@ -28,6 +28,7 @@ function classify(e) {
 const cache = new Map(); const P = (s) => cache.get(s) || (cache.set(s, prices(s)), cache.get(s));
 /** Buy the open. Sell if it falls 10%, otherwise after 20 days. */
 function managed(e, stop = 0.1, hold = 20) {
+  if (e.i + hold >= DAYS.length) return null; // unfinished: counting only the ones already stopped out would be unfair
   const x = P(e.s); const en = x.o[e.i]; const sl = en * (1 - stop);
   for (let k = e.i; k < x.c.length && k <= e.i + hold; k++) {
     if (x.c[k] == null) continue;
@@ -59,3 +60,19 @@ const show = (name, S) => {
 };
 show('SEARCH Jan-Jun 2026', E.filter((e) => e.d < '2026-07-01'));
 if (process.argv[2] === 'exam') show('EXAM Jul-Dec 2026', E.filter((e) => e.d >= '2026-07-01'));
+
+if (process.argv[2] === 'exam') {
+  // The two rules fixed after the search half and before opening the exam
+  const REAL = ['earnings, raised outlook', 'earnings', 'deal or contract', 'drug or FDA'];
+  const RULES = { 'A: raised outlook, gap 10%+': (e) => e.kind === 'earnings, raised outlook', 'B: real news, gap 20%+': (e) => REAL.includes(e.kind) && e.gap >= 0.2 };
+  const iwm = P('IWM');
+  /** Same stop and hold, but bought on random other days in the same stock (survivor bias and volatility cancel out). */
+  const twin = (e) => { const x = P(e.s); const v = []; for (let k = 30; k < DAYS.length - 21; k += 7) if (Math.abs(k - e.i) > 20 && x.o[k] && x.c[k + 20]) { const m = managed({ ...e, i: k }); if (m != null) v.push(m); } return v.length ? mean(v) : null; };
+  console.log('\n=== VERDICT (10% stop, 20 days, after costs) ===');
+  for (const [name, f] of Object.entries(RULES)) for (const [half, g] of [['search', (e) => e.d < '2026-07-01'], ['EXAM', (e) => e.d >= '2026-07-01']]) {
+    const ev = E.filter((e) => f(e) && g(e) && e.m != null); const m = ev.map((e) => e.m).sort((a, b) => b - a);
+    const c = ci(ev, (e) => e.m); const tw = ev.map((e) => [e, twin(e)]).filter((z) => z[1] != null); const te = new Map(tw); const ct = ci(tw.map((z) => z[0]), (e) => e.m - te.get(e));
+    console.log(`${name} ${half}: n=${ev.length} avg ${pc(mean(m))} [${c?.map(pc)}] median ${pc(med(m))} win ${(100 * mean(m.map((v) => +(v > 0)))).toFixed(0)}% | IWM over same 20 days ${pc(mean(ev.map((e) => iwm.c[e.i + 20] / iwm.o[e.i] - 1).filter(Number.isFinite)))} | vs same stocks on random days ${pc(mean(tw.map(([e, t]) => e.m - t)))} [${ct?.map(pc)}] | without best 3 trades ${pc(mean(m.slice(3)))} | best ${m.slice(0, 4).map(pc)}`);
+    for (const st of [0.07, 0.15]) console.log(`     with a ${Math.round(st * 100)}% stop: ${pc(mean(ev.map((e) => managed(e, st)).filter((v) => v != null)))}`);
+  }
+}

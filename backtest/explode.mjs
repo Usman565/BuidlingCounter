@@ -8,7 +8,7 @@ const read = (s) => JSON.parse(fs.readFileSync(`${DIR}${s}.json`));
 const iwm = read('IWM').b; export const DAYS = iwm.map((b) => day.format(b[0] * 1000)); const N = DAYS.length; const ix = new Map(DAYS.map((d, i) => [d, i]));
 const mk = { o: iwm.map((b) => b[1]), c: iwm.map((b) => b[4]) };
 const HOLDS = [0, 1, 3, 5, 10, 20]; // 0 = same day's close
-export const events = []; const base = {}; // base: every stock-day's result, for random-entry comparison
+export const events = []; export const base = {}; // base: every stock-day's result, for random-entry comparison
 export function prices(s) {
   const j = read(s); const x = { s, name: j.n, o: [], h: [], l: [], c: [], v: [], raw: [] };
   for (const b of j.b) { const i = ix.get(day.format(b[0] * 1000)); if (i == null) continue; x.o[i] = b[1]; x.h[i] = b[2]; x.l[i] = b[3]; x.c[i] = b[4]; x.v[i] = b[5]; x.raw[i] = b[4] * j.split.reduce((f, [t, r]) => (t > b[0] ? f * r : f), 1); }
