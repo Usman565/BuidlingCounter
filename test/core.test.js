@@ -5,6 +5,8 @@ import { marketStatus } from '../server/market/clock.js';
 import { ruleScore } from '../server/agents/newsAnalyst.js';
 import { scoreFiling, parseFilings } from '../server/market/sec.js';
 import { earningsTiming, indexEarnings, mergeNews } from '../server/market/finnhub.js';
+import { sizeTrade } from '../server/agents/risk.js';
+import { trailedStop } from '../server/monitor.js';
 import { sanitizePlan } from '../server/agents/technical.js';
 
 test('indicators', () => {
@@ -76,4 +78,18 @@ test('Finnhub news merge', () => {
     { symbol: 'AMD', name: 'Advanced Micro Devices, Inc.', items: [n(1, 'Benzinga', 'NVDA and AMD rally'), n(4, 'CNBC', 'Advanced robots')] },
   ], 0);
   assert.deepEqual(rows.map((r) => [r.id, r.tickers]), [['fh-1', ['NVDA', 'AMD']]]);
+});
+
+test('sizing and trailing stop', () => {
+  const limits = { riskPerTradePct: 1, maxPositionPct: 20 };
+  const base = { equity: 100000, buyingPower: 100000, entry: 100, limits };
+  assert.deepEqual(sizeTrade({ ...base, stop: 90 }), { qty: 100, capped: false }); // $1,000 / $10
+  assert.deepEqual(sizeTrade({ ...base, stop: 99 }), { qty: 200, capped: true }); // 20% cap
+  assert.equal(sizeTrade({ ...base, stop: 90, cut: true }).qty, 50);
+  assert.equal(sizeTrade({ ...base, stop: 90, buyingPower: 500 }).qty, 5);
+  const t = { entry: 100, stop: 90, R: 10, dir: 1 };
+  assert.equal(trailedStop({ ...t, best: 105 }), 90);
+  assert.equal(trailedStop({ ...t, best: 110 }), 100);
+  assert.equal(trailedStop({ ...t, best: 118 }), 108);
+  assert.equal(trailedStop({ entry: 100, stop: 110, R: 10, dir: -1, best: 82 }), 92);
 });

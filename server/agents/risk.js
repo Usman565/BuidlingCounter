@@ -27,6 +27,15 @@ export function capacity() {
   return { ok: true };
 }
 
+/** Shares to trade: risk-based, capped by position size and buying power. cut halves it around earnings. */
+export function sizeTrade({ equity, buyingPower, entry, stop, limits, cut = false }) {
+  const f = cut ? 0.5 : 1;
+  const perShareRisk = Math.abs(entry - stop);
+  const wanted = perShareRisk > 0 ? Math.floor((((equity * limits.riskPerTradePct) / 100) * f) / perShareRisk) : 0;
+  const cap = Math.min(Math.floor(((equity * limits.maxPositionPct) / 100 / entry) * f), Math.floor(buyingPower / entry));
+  return { qty: Math.max(0, Math.min(wanted, cap)), capped: wanted > cap };
+}
+
 /** Deterministic checks and sizing. */
 export function hardRisk(symbol, plan) {
   const L = riskLimits();
@@ -48,12 +57,11 @@ export function hardRisk(symbol, plan) {
   const earningsCut = unknown || Boolean(earnings && earnings.sessions > 1 && earnings.days <= 10);
 
   const perShareRisk = Math.abs(plan.entry - plan.stop);
-  const riskDollars = ((acct.equity * L.riskPerTradePct) / 100) * (earningsCut ? 0.5 : 1);
-  let qty = perShareRisk > 0 ? Math.floor(riskDollars / perShareRisk) : 0;
-  const capByPosition = Math.floor(((acct.equity * L.maxPositionPct) / 100 / plan.entry) * (earningsCut ? 0.5 : 1));
-  const capByBP = Math.floor(acct.buyingPower / plan.entry);
-  const capped = qty > Math.min(capByPosition, capByBP);
-  qty = Math.max(0, Math.min(qty, capByPosition, capByBP));
+  // Money already promised to queued orders isn't available
+  const reserved = pendingOrders().reduce((s, o) => s + o.qty * (JSON.parse(o.note || '{}').entry ?? 0), 0);
+  const { qty, capped } = sizeTrade({
+    equity: acct.equity, buyingPower: Math.max(0, acct.buyingPower - reserved), entry: plan.entry, stop: plan.stop, limits: L, cut: earningsCut,
+  });
   if (!vetoes.length && qty < 1) vetoes.push('Not enough buying power for even 1 share');
   else if (!vetoes.length && qty * plan.entry < acct.equity * 0.02)
     vetoes.push(`Position would be too small to matter ($${Math.round(qty * plan.entry)}) — not enough buying power left`);

@@ -66,55 +66,60 @@ const SCANS = [
 
 export const SCAN_LIST = SCANS.map(({ id, label, bias }) => ({ id, label, bias }));
 
+/** Scan one snapshot. news: scored headlines from the last 6 hours. */
+export function scanSnapshot(s, news = []) {
+  const hits = [];
+  let score = 0;
+  let dir = 0;
+  for (const scan of SCANS) {
+    let ok = false;
+    try {
+      ok = scan.test(s);
+    } catch {
+      ok = false;
+    }
+    if (!ok) continue;
+    const bias = scan.bias || Math.sign(s.changePct);
+    hits.push({ id: scan.id, label: scan.label, bias, why: scan.why(s) });
+    score += scan.weight;
+    dir += bias * scan.weight;
+  }
+
+  // News catalyst confirmed by price: the "react to the news" setup
+  const top = news.filter((n) => n.analyzed && n.impact >= 3).sort((a, b) => b.impact - a.impact)[0];
+  if (top && Math.sign(top.sentiment) !== 0) {
+    const confirmed = Math.sign(top.sentiment) === Math.sign(s.changePct) && (s.relVol ?? 0) >= 1.2;
+    const w = top.impact * (confirmed ? 1 : 0.4);
+    hits.push({
+      id: confirmed ? 'news_confirmed' : 'news',
+      label: confirmed ? 'News + price confirm' : 'News catalyst',
+      bias: Math.sign(top.sentiment),
+      why: `${top.impact}/5 ${top.sentiment > 0 ? 'bullish' : 'bearish'}: "${top.title.slice(0, 90)}"${confirmed ? ' — price & volume agree' : ''}`,
+    });
+    score += w;
+    dir += Math.sign(top.sentiment) * w;
+  }
+
+  if (!hits.length) return null;
+  return {
+    symbol: s.symbol,
+    price: s.price,
+    changePct: s.changePct,
+    relVol: s.relVol,
+    score: Math.round(score * 10) / 10,
+    bias: dir > 0 ? 'long' : dir < 0 ? 'short' : 'neutral',
+    hits,
+  };
+}
+
 /** Run every scan; returns ranked candidates with the reasons they were flagged. */
 export function runScans() {
   const out = [];
   for (const s of allSnapshots()) {
     if (s.priceOnly) continue; // indicators are out of date
     if (['SPY', 'QQQ', 'IWM', 'DIA'].includes(s.symbol)) continue; // index ETFs are context only
-    const hits = [];
-    let score = 0;
-    let dir = 0;
-    for (const scan of SCANS) {
-      let ok = false;
-      try {
-        ok = scan.test(s);
-      } catch {
-        ok = false;
-      }
-      if (!ok) continue;
-      const bias = scan.bias || Math.sign(s.changePct);
-      hits.push({ id: scan.id, label: scan.label, bias, why: scan.why(s) });
-      score += scan.weight;
-      dir += bias * scan.weight;
-    }
-
-    // News catalyst confirmed by price: the "react to the news" setup
-    const news = recentNewsFor(s.symbol, 6 * 3600e3).filter((n) => n.analyzed && n.impact >= 3);
-    const top = news.sort((a, b) => b.impact - a.impact)[0];
-    if (top && Math.sign(top.sentiment) !== 0) {
-      const confirmed = Math.sign(top.sentiment) === Math.sign(s.changePct) && (s.relVol ?? 0) >= 1.2;
-      const w = top.impact * (confirmed ? 1 : 0.4);
-      hits.push({
-        id: confirmed ? 'news_confirmed' : 'news',
-        label: confirmed ? 'News + price confirm' : 'News catalyst',
-        bias: Math.sign(top.sentiment),
-        why: `${top.impact}/5 ${top.sentiment > 0 ? 'bullish' : 'bearish'}: "${top.title.slice(0, 90)}"${confirmed ? ' — price & volume agree' : ''}`,
-      });
-      score += w;
-      dir += Math.sign(top.sentiment) * w;
-    }
-
-    if (!hits.length) continue;
-    out.push({
-      symbol: s.symbol,
-      price: s.price,
-      changePct: s.changePct,
-      relVol: s.relVol,
-      score: Math.round(score * 10) / 10,
-      bias: dir > 0 ? 'long' : dir < 0 ? 'short' : 'neutral',
-      hits,
-    });
+    const c = scanSnapshot(s, recentNewsFor(s.symbol, 6 * 3600e3));
+    if (c) out.push(c);
   }
   return out.sort((a, b) => b.score - a.score);
 }

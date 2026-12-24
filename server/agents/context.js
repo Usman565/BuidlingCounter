@@ -15,6 +15,11 @@ export function describeSnapshot(s) {
   ].join('\n');
 }
 
+/** Is the broad market helping longs (+) or shorts (-)? */
+export function regimeTone(spy) {
+  return spy ? Math.sign(spy.changePct) + (spy.sma50 && spy.price > spy.sma50 ? 1 : -1) : 0;
+}
+
 export function marketRegime() {
   const spy = getSnapshot('SPY');
   const qqq = getSnapshot('QQQ');
@@ -25,9 +30,7 @@ export function marketRegime() {
     const trend = s.sma50 && s.price > s.sma50 ? 'above' : 'below';
     parts.push(`${s.symbol} ${s.changePct > 0 ? '+' : ''}${s.changePct}% (${s.price > s.vwap ? 'above' : 'below'} VWAP, ${trend} 50SMA)`);
   }
-  let tone = 0;
-  if (spy) tone += Math.sign(spy.changePct) + (spy.sma50 && spy.price > spy.sma50 ? 1 : -1);
-  return { text: parts.join(' | '), tone };
+  return { text: parts.join(' | '), tone: regimeTone(spy) };
 }
 
 export function describeNews(items) {

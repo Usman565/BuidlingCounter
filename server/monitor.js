@@ -4,7 +4,19 @@ import { getSnapshot } from './market/index.js';
 import { marketStatus } from './market/clock.js';
 import { openPositions, closePosition, updateStop } from './broker.js';
 
-const MAX_HOLD_DAYS = 10;
+export const MAX_HOLD_DAYS = 10;
+
+/** At +1R: stop to breakeven. Beyond +1.5R: trail 1R behind the best price. Never loosens. */
+export function trailedStop({ entry, stop, R, best, dir }) {
+  const gainR = R ? ((best - entry) * dir) / R : 0;
+  let next = stop;
+  if (gainR >= 1 && (entry - stop) * dir > 0) next = entry;
+  if (gainR >= 1.5) {
+    const trail = best - dir * R;
+    if ((trail - next) * dir > 0) next = trail;
+  }
+  return next;
+}
 
 export function managePositions() {
   if (!marketStatus().isOpen) return;
@@ -32,13 +44,7 @@ export function managePositions() {
     if (best !== p.best_price) db.prepare('UPDATE positions SET best_price = ? WHERE id = ?').run(best, p.id);
     const gainR = R ? ((best - p.entry_price) * dir) / R : 0;
 
-    // At +1R: stop to breakeven. Beyond +1.5R: trail 1R behind the best price.
-    let newStop = p.stop;
-    if (gainR >= 1 && (p.entry_price - p.stop) * dir > 0) newStop = p.entry_price;
-    if (gainR >= 1.5) {
-      const trail = best - dir * R;
-      if ((trail - newStop) * dir > 0) newStop = trail;
-    }
+    const newStop = trailedStop({ entry: p.entry_price, stop: p.stop, R, best, dir });
     if (newStop !== p.stop && (newStop - p.stop) * dir > 0) {
       updateStop(p.id, newStop, `${p.symbol}: stop raised to ${newStop.toFixed(2)} (${gainR.toFixed(1)}R best)`);
     }

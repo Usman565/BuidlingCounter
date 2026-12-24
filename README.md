@@ -79,6 +79,17 @@ It opens full-screen like a native app.
 - Default limits: $100k account, 1% risk per trade, max 20% of equity per position, 8 positions, 3% daily loss stop. All of these
   can be changed in the AGENTS tab.
 
+## Backtest
+`backtest/run.mjs` replays the app's own scan, scoring, sizing and exit code over past prices, and compares it with random entries.
+```bash
+node backtest/download.mjs            # price history from Yahoo, cached in data/backtest
+node backtest/run.mjs sp100 1h        # hourly, about 3 years
+node backtest/run.mjs sp100 1d        # daily, about 9 years (decide after the close, fill at the next open)
+node backtest/run.mjs watchlist 1h 10 # the app's list, 10 bps slippage a side
+```
+**Result, December 2026: the rules show no measurable edge over random entries, and the account trailed SPY in every main run.**
+Not covered: headlines, AI agents, market movers outside the list, the earnings rule, dividends and short-borrow fees.
+
 ## Testing
 ```bash
 npm test

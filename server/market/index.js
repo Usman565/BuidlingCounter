@@ -36,37 +36,22 @@ async function getDaily(symbol) {
   return data;
 }
 
-/** Build a full technical snapshot for one symbol. */
-export async function refreshSymbol(symbol) {
-  const [intra, daily] = await Promise.all([provider.fetchChart(symbol, '1d', '5m'), getDaily(symbol)]);
-  const meta = intra.meta;
-  const ib = intra.bars;
-  const price = meta.regularMarketPrice ?? ib.at(-1)?.c;
-  if (!price) throw new Error(`no price for ${symbol}`);
-  const prevClose = meta.chartPreviousClose ?? meta.previousClose ?? daily.bars.at(-2)?.c;
-
-  // Daily bars excluding today's partial bar
-  const today = new Date(ib.at(-1)?.t || Date.now()).toDateString();
-  const dbars = daily.bars.filter((b) => new Date(b.t).toDateString() !== today);
+/**
+ * Pure snapshot maths, shared by the live app and the backtest.
+ * ib: today's intraday bars so far. dbars: finished daily bars before today. sessionFrac: share of the session elapsed.
+ */
+export function computeSnapshot({ symbol, name = symbol, price, prevClose, ib, dbars, dayVol, avgVol20, sessionFrac = 1 }) {
   const dcloses = dbars.map((b) => b.c);
   const closesWithNow = [...dcloses, price];
-
-  // Yahoo's intraday bar volumes can over-count; prefer the session total from meta.
-  const dayVol = meta.regularMarketVolume ?? ib.reduce((s, b) => s + b.v, 0);
-  const avgVol20 = dbars.length >= 20 ? dbars.slice(-20).reduce((s, b) => s + b.v, 0) / 20 : null;
-  const ms = marketStatus();
-  const sessionFrac = ms.isOpen ? Math.max(0.05, ms.minutesSinceOpen / 390) : 1;
   const relVol = avgVol20 ? dayVol / (avgVol20 * sessionFrac) : null;
-
   const open = ib[0]?.o ?? price;
   const yearBars = dbars.slice(-252);
   const high52 = Math.max(...yearBars.map((b) => b.h), price);
   const low52 = Math.min(...yearBars.map((b) => b.l), price);
   const md = macd(closesWithNow);
-
-  const snap = {
+  return {
     symbol,
-    name: meta.longName || meta.shortName || symbol,
+    name,
     price: round(price),
     prevClose: round(prevClose),
     change: round(price - prevClose),
@@ -94,8 +79,32 @@ export async function refreshSymbol(symbol) {
     ret20d: dcloses.length > 20 ? round(((price - dcloses.at(-20)) / dcloses.at(-20)) * 100) : null,
     prevDayHigh: round(dbars.at(-1)?.h),
     prevDayLow: round(dbars.at(-1)?.l),
+  };
+}
+
+/** Build a full technical snapshot for one symbol. */
+export async function refreshSymbol(symbol) {
+  const [intra, daily] = await Promise.all([provider.fetchChart(symbol, '1d', '5m'), getDaily(symbol)]);
+  const meta = intra.meta;
+  const ib = intra.bars;
+  const price = meta.regularMarketPrice ?? ib.at(-1)?.c;
+  if (!price) throw new Error(`no price for ${symbol}`);
+  const prevClose = meta.chartPreviousClose ?? meta.previousClose ?? daily.bars.at(-2)?.c;
+
+  // Daily bars excluding today's partial bar
+  const today = new Date(ib.at(-1)?.t || Date.now()).toDateString();
+  const dbars = daily.bars.filter((b) => new Date(b.t).toDateString() !== today);
+  const ms = marketStatus();
+  const snap = {
+    ...computeSnapshot({
+      symbol, name: meta.longName || meta.shortName || symbol, price, prevClose, ib, dbars,
+      // Yahoo's intraday bar volumes can over-count; prefer the session total from meta.
+      dayVol: meta.regularMarketVolume ?? ib.reduce((s, b) => s + b.v, 0),
+      avgVol20: dbars.length >= 20 ? dbars.slice(-20).reduce((s, b) => s + b.v, 0) / 20 : null,
+      sessionFrac: ms.isOpen ? Math.max(0.05, ms.minutesSinceOpen / 390) : 1,
+    }),
     spark: ib.slice(-60).map((b) => round(b.c)),
-    dailySpark: dcloses.slice(-60).map((c) => round(c)),
+    dailySpark: dbars.slice(-60).map((b) => round(b.c)),
     updatedAt: Date.now(),
   };
   snapshots.set(symbol, snap);
