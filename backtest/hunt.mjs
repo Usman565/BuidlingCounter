@@ -8,7 +8,7 @@ const COST = Number(process.argv[2] ?? 5) / 1e4;
 const DIR = new URL('../data/backtest/', import.meta.url).pathname;
 fs.mkdirSync(DIR, { recursive: true });
 const SECT = ['XLB', 'XLE', 'XLF', 'XLI', 'XLK', 'XLP', 'XLU', 'XLV', 'XLY'];
-const ETFS = ['SPY', 'QQQ', 'IWM', 'EFA', 'IEF', 'TLT', 'GLD', ...SECT];
+const ETFS = ['SPY', 'QQQ', 'IWM', 'EFA', 'IEF', 'TLT', 'GLD', 'RSP', 'MTUM', ...SECT];
 const day = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 async function load(sym) {
   const file = `${DIR}${sym}-full.json`;
@@ -152,6 +152,7 @@ for (const [fam, list] of Object.entries(F)) {
 }
 if (process.env.SEARCH_ONLY) process.exit(0);
 
+if (process.env.REVIEW) { review(); process.exit(0); }
 const exam = (name, a, b, K = 100) => {
   const base = run(SPYW, a, b);
   console.log(`\n${name} (SPY: ${show(base)})`);
@@ -203,4 +204,37 @@ if (process.env.STRESS) {
   const contrib = {}; for (let i = B; i < N - 1; i++) for (const s in f.W[i - 1]) if (s !== 'SPY') contrib[s] = (contrib[s] || 0) + f.W[i - 1][s] * (X[s].c[i] / X[s].c[i - 1] - X.SPY.c[i] / X.SPY.c[i - 1]);
   const top = Object.entries(contrib).sort((p, q) => q[1] - p[1]); console.log(`  biggest contributors 2016-now: ${top.slice(0, 6).map(([s, v]) => `${s} ${(100 * v).toFixed(0)}`).join(', ')}; worst: ${top.slice(-3).map(([s, v]) => `${s} ${(100 * v).toFixed(0)}`).join(', ')}; sum ${(100 * top.reduce((p, q) => p + q[1], 0)).toFixed(0)} points`);
   for (const k of [3, 6]) { const no = new Set(top.slice(0, k).map((x) => x[0])); const W = f.W.map((t) => { const o = {}; let spy = t.SPY || 0; for (const s in t) if (s !== 'SPY') { if (no.has(s)) spy += t[s]; else o[s] = t[s]; } o.SPY = spy; return o; }); console.log(`  without its best ${k} stocks: ${pc(run(W, B, N).cagr)}/yr vs SPY ${pc(base(B, N).cagr)}`); }
+}
+
+/** Checks raised by an outside review of the 'ride big up days' rule. The rule itself is not changed. */
+function review() {
+  const f = finalists.find((x) => /Drift/.test(x.fam)); const W = f.W; const fair = at('2024-02-01');
+  const periods = [['2016-now', B], ['2024-now', fair]];
+  console.log(`\nREVIEW CHECKS: ${f.label}`);
+  const table = (label, w) => console.log(`${label.padEnd(44)} ${periods.map(([n, a]) => { const x = run(w, a, N); return `${n} ${pc(x.cagr)} drop ${pc(x.dd)} sharpe ${x.sharpe.toFixed(2)}`; }).join(' | ')}`);
+  console.log('-- 1. When do we buy? (the published result uses the next open)');
+  const real = Object.fromEntries(Object.keys(X).map((s) => [s, X[s].o]));
+  const swap = (g) => { for (const s in X) X[s].o = g(s); };
+  const late = (n) => W.map((_, i) => W[Math.max(0, i - n)]);
+  swap((s) => X[s].c.map((_, i) => X[s].c[i - 1] ?? X[s].c[i])); table('same-day close (impossible, for comparison)', W);
+  swap((s) => real[s]); table('next open (what we reported)', W);
+  swap((s) => X[s].c); table('next close', W);
+  swap((s) => real[s]); table('one extra day late', late(1)); table('three extra days late', late(3)); table('five extra days late', late(5));
+  console.log('-- 2. Other yardsticks');
+  for (const s of ['SPY', 'QQQ', 'RSP', 'MTUM']) table(`hold ${s}`, Array.from({ length: N }, () => ({ [s]: 1 })));
+  table('hold the whole stock list equally', monthly((i) => { const l = L100.filter((s) => X[s].first < i); return Object.fromEntries(l.map((s) => [s, 1 / l.length])); }));
+  // Regression on several funds at once: what is left after market, tech and momentum exposure?
+  const ols = (ys, xs) => { const n = ys.length; const Z = xs.map((x) => x); const k = Z.length + 1; const col = (j) => (j ? Z[j - 1] : null); const v = (j, i) => (j ? col(j)[i] : 1);
+    const A2 = Array.from({ length: k }, (_, p) => Array.from({ length: k }, (_, q) => { let t = 0; for (let i = 0; i < n; i++) t += v(p, i) * v(q, i); return t; }));
+    const inv = A2.map((row, p) => [...row, ...row.map((_, q) => +(p === q))]); for (let p = 0; p < k; p++) { const d = inv[p][p]; for (let q = 0; q < 2 * k; q++) inv[p][q] /= d; for (let r2 = 0; r2 < k; r2++) if (r2 !== p) { const m = inv[r2][p]; for (let q = 0; q < 2 * k; q++) inv[r2][q] -= m * inv[p][q]; } }
+    const I = inv.map((row) => row.slice(k)); const xy = Array.from({ length: k }, (_, p) => { let t = 0; for (let i = 0; i < n; i++) t += v(p, i) * ys[i]; return t; });
+    const b = I.map((row) => row.reduce((t, z, q) => t + z * xy[q], 0)); let e = 0; for (let i = 0; i < n; i++) { let h = 0; for (let j = 0; j < k; j++) h += b[j] * v(j, i); e += (ys[i] - h) ** 2; }
+    return { b, t: b[0] / Math.sqrt((e / (n - k)) * I[0][0]) }; };
+  const ex = (w, a) => run(w, a, N).r.map((v, k) => v - BILL[a + k - 1]); const H = (s) => Array.from({ length: N }, () => ({ [s]: 1 }));
+  for (const [n, a] of periods) for (const set of [['SPY'], ['SPY', 'QQQ'], ['SPY', 'QQQ', 'MTUM']]) { const o = ols(ex(W, a), set.map((s) => ex(H(s), a))); console.log(`${n}: edge after ${set.join(' + ')} exposure ${pc(o.b[0] * 252)}/yr, t=${o.t.toFixed(1)}  (betas ${o.b.slice(1).map((x) => x.toFixed(2)).join(', ')})`); }
+  console.log('-- 3. How many trades, and how independent?');
+  for (const [n, a] of periods) { let c = 0; const days = new Set(); const names = new Set(); let slots = 0; for (let i = a; i < N; i++) { const on = Object.keys(W[i]).filter((s) => s !== 'SPY'); slots += on.length; for (const s of on) if (!(s in W[i - 1])) { c++; days.add(D[i]); names.add(s); } } const y = (N - a) / 252; const wk = new Set([...days].map((d) => Math.floor(Date.parse(d) / 6048e5))); console.log(`${n}: ${c} stock trades (${(c / y).toFixed(0)} a year) in ${names.size} names, on ${(days.size / y).toFixed(0)} different days and ${(wk.size / y).toFixed(0)} different weeks a year; ${(slots / (N - a)).toFixed(1)} of 10 slots used on average`); }
+  console.log('-- 4. Luck, allowing for how much we searched');
+  const alphaT = (w, a) => ols(ex(w, a), [ex(SPYW, a)]).t; const Phi = (z) => { const t = 1 / (1 + 0.3275911 * (Math.abs(z) / Math.SQRT2)); const e = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-(z * z) / 2); return z > 0 ? (1 + e) / 2 : (1 - e) / 2; };
+  const t = alphaT(W, B); const p1 = 1 - Phi(t); console.log(`2016-now t=${t.toFixed(2)}: chance of luck ${(100 * p1).toFixed(1)}% if it were the only idea; ${(100 * (1 - (1 - p1) ** finalists.length)).toFixed(0)}% allowing for the ${finalists.length} finalists examined`);
 }

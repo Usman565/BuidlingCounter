@@ -106,6 +106,10 @@ The exam period has now been used, so further tuning on it proves nothing. The n
 jump the worse. Raised outlooks did best and vague or missing news worst, but **both rules built on that failed the Jul-Dec 2026 exam**.
 Companies that have since delisted are missing. News was sorted by keywords, not read by AI.
 
+`REVIEW=1 node backtest/hunt.mjs 5` runs checks an outside reviewer asked for on "ride big up days". It already buys at the next open, and
+buying one to five days later still beats SPY. But QQQ made about the same since 2016 (18.7% against 18.8% a year), the chance of luck is
+about 26% allowing for the 9 finalists, and it makes only about 70-75 trades a year, so a fair live test takes a year or more.
+
 Not covered by `run.mjs`: headlines, AI agents, market movers outside the list, the earnings rule, dividends and short-borrow fees.
 
 ## Testing
